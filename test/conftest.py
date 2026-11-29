@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import httpx2
@@ -69,6 +69,19 @@ def route(sent: list[httpx2.Request]) -> Callable[[Mapping[str, object]], httpx2
     return transport
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _away_from_the_real_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Point `XDG_CONFIG_HOME` at an empty folder, for every test.
+
+    A test that reads saved Pi-holes without `config_dir` then finds none,
+    rather than the real ones and their passwords. It's set for the session,
+    so a test's `monkeypatch.undo()` restores this folder, not the real one.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("no-saved-pi-holes")))
+        yield
+
+
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The folder saved Pi-holes are read from, in place of the real one.
@@ -83,17 +96,17 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def save_config(config_dir: Path) -> Callable[..., None]:
-    """Save Pi-holes in `config_dir`.
+def write_config(config_dir: Path) -> Callable[..., None]:
+    """Write saved Pi-holes' files in `config_dir` by hand.
 
-    `save_config(config, primary="password")` writes `config` as `config.toml`,
+    `write_config(config, primary="password")` writes `config` as `config.toml`,
     and each keyword's password in its `.env` file. Test modules name the type:
-    `type SaveConfig = Callable[..., None]`.
+    `type WriteConfig = Callable[..., None]`.
     """
 
-    def save(config: str, **passwords: str) -> None:
+    def write(config: str, **passwords: str) -> None:
         (config_dir / "config.toml").write_text(config, encoding="utf-8")
         for name, password in passwords.items():
             (config_dir / f"{name}.env").write_text(f"PIHOLE_PASSWORD='{password}'\n", encoding="utf-8")
 
-    return save
+    return write
