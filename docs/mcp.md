@@ -20,22 +20,13 @@ The server serves one Pi-hole: a [saved Pi-hole](connecting.md#saved-pi-holes) t
 
 ### A saved Pi-hole
 
-Save a primary Pi-hole, and optionally a secondary, in `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`, as [Saved Pi-holes](connecting.md#saved-pi-holes) explains:
+Save a primary Pi-hole, and optionally a secondary, with `gravitywell setup`, which asks for each one's URL and application password and logs in to check them. It's in the core package, so it needs no extra:
 
 ```bash
-mkdir -p ~/.config/gravitywell
-cat > ~/.config/gravitywell/config.toml <<'EOF'
-[primary]
-url = "http://pi.hole"
-verify = true
-EOF
-cat > ~/.config/gravitywell/primary.env <<'EOF'
-PIHOLE_PASSWORD='your-application-password'
-EOF
-chmod 600 ~/.config/gravitywell/primary.env
+uvx gravitywell setup
 ```
 
-Then serve it with `--pihole primary`, or the secondary with `--pihole secondary`. The server reads only the saved files: it ignores `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY`, and refuses `--url`, `--verify` and `--env-file` given with `--pihole`, so one Pi-hole's password never goes to another's URL.
+[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then serve it with `--pihole primary`, or the secondary with `--pihole secondary`. The server reads only the saved files: it ignores `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY`, and refuses `--url`, `--verify` and `--env-file` given with `--pihole`, so one Pi-hole's password never goes to another's URL.
 
 ### The environment
 
