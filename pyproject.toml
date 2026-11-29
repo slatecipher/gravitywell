@@ -31,6 +31,8 @@ dependencies = [
     # Imported directly (`PiHoleAuth` is an `httpx2.Auth`), not only through ClientX.
     "httpx2>=2.10.0",
     "pydantic>=2.12.5",
+    # Reads the passwords of saved Pi-holes, for `gravitywell.config.load_config()`.
+    "python-dotenv>=1.1",
 ]
 
 [project.urls]
@@ -42,7 +44,7 @@ Changelog = "https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.
 [project.optional-dependencies]
 # `gravitywell.mcp` and the `gravitywell-mcp` command: an MCP server for the
 # AI tools, on FastMCP.
-mcp = ["click>=8.1", "clientx[fastmcp]>=0.6.0", "python-dotenv>=1.1"]
+mcp = ["click>=8.1", "clientx[fastmcp]>=0.6.0"]
 
 [project.scripts]
 gravitywell-mcp = "gravitywell.mcp:main"
@@ -57,7 +59,6 @@ dev = [
     "click>=8.1",
     "clientx[fastmcp]>=0.6.0",
     "pyright>=1.1.411",
-    "python-dotenv>=1.1",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",
     "ruff>=0.14.10",
