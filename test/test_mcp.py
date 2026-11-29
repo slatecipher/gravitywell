@@ -18,6 +18,10 @@ PASSWORD = "app-password"
 # conftest.py's `serve` fixture.
 type Serve = Callable[[object], httpx2.MockTransport]
 ENV = {"PIHOLE_URL": BASE_URL, "PIHOLE_PASSWORD": PASSWORD, "PIHOLE_VERIFY": None}
+PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
+SECONDARY = '[secondary]\nurl = "https://secondary.lan"\nverify = false\n'
+# conftest.py's `save_config` fixture.
+type SaveConfig = Callable[..., None]
 
 
 def tool_names(**options: Any) -> set[str]:
@@ -128,8 +132,11 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[FastMCP, dict[str, Any]]
 @pytest.mark.parametrize(
     ("args", "env", "message"),
     [
-        # click 8.2 and later also name the environment variable.
-        ([], {"PIHOLE_URL": None}, "Missing option '--url'"),
+        (
+            [],
+            {"PIHOLE_URL": None},
+            "Set --url or PIHOLE_URL to the Pi-hole's URL, or name a saved Pi-hole with --pihole.",
+        ),
         ([], {"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD to an application password"),
         (["--areas", "stats,nope"], {}, "Invalid value for --areas: Unknown areas: nope."),
         (["--verify", "/no/such/ca.pem"], {}, "Invalid value for --verify"),
@@ -181,25 +188,25 @@ def test_verify_takes_true_or_false(
 
 
 @pytest.fixture
-def created(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Record the URL and password each client the command creates gets."""
-    calls: list[tuple[str, str]] = []
+def created(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Record the URL, password and certificate check the client gets."""
+    settings: dict[str, object] = {}
 
     def pi_hole(url: str, **kwargs: Any) -> AsyncPiHole:
-        calls.append(("url", url))
+        settings.update(url=url, verify=kwargs["verify"])
         return AsyncPiHole(url, **kwargs)
 
     def pi_hole_auth(password: str) -> PiHoleAuth:
-        calls.append(("password", password))
+        settings["password"] = password
         return PiHoleAuth(password)
 
     monkeypatch.setattr("gravitywell.mcp.AsyncPiHole", pi_hole)
     monkeypatch.setattr("gravitywell.mcp.PiHoleAuth", pi_hole_auth)
-    return calls
+    return settings
 
 
 def test_an_env_file_supplies_the_settings_as_written(
-    tmp_path: Path, created: list[tuple[str, str]], runs: list[tuple[FastMCP, dict[str, Any]]]
+    tmp_path: Path, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     env_file = tmp_path / "pihole.env"
     env_file.write_text("# The test Pi-hole\nPIHOLE_URL=http://pi.hole\nPIHOLE_PASSWORD=pa${HOME}ss\n")
@@ -208,11 +215,11 @@ def test_an_env_file_supplies_the_settings_as_written(
     result = CliRunner().invoke(main, ["--env-file", str(env_file)], env=unset)
 
     assert result.exit_code == 0, result.output
-    assert sorted(created) == [("password", "pa${HOME}ss"), ("url", "http://pi.hole")]
+    assert created == {"url": "http://pi.hole", "password": "pa${HOME}ss", "verify": True}
 
 
 def test_variables_already_set_win_over_the_env_file(
-    tmp_path: Path, created: list[tuple[str, str]], runs: list[tuple[FastMCP, dict[str, Any]]]
+    tmp_path: Path, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     env_file = tmp_path / "pihole.env"
     env_file.write_text("PIHOLE_URL=http://from-the-file\nPIHOLE_PASSWORD=from-the-file\n")
@@ -220,13 +227,73 @@ def test_variables_already_set_win_over_the_env_file(
     result = CliRunner().invoke(main, ["--env-file", str(env_file)], env=ENV)
 
     assert result.exit_code == 0, result.output
-    assert sorted(created) == [("password", PASSWORD), ("url", BASE_URL)]
+    assert created == {"url": BASE_URL, "password": PASSWORD, "verify": True}
 
 
 def test_a_missing_env_file_is_refused(tmp_path: Path, runs: list[tuple[FastMCP, dict[str, Any]]]) -> None:
     result = CliRunner().invoke(main, ["--env-file", str(tmp_path / "missing.env")], env=ENV)
 
     assert (result.exit_code, "does not exist" in result.output, runs) == (2, True, [])
+
+
+def test_pihole_serves_a_saved_pi_hole_and_ignores_the_environment(
+    save_config: SaveConfig, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    save_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
+
+    result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV | {"PIHOLE_VERIFY": "true"})
+
+    assert result.exit_code == 0, result.output
+    assert created == {"url": "https://secondary.lan", "password": "secondary-password", "verify": False}
+
+
+@pytest.mark.parametrize(
+    ("args", "refused"),
+    [
+        pytest.param(["--url", "http://other.lan"], "--url", id="url"),
+        pytest.param(["--verify", "false"], "--verify", id="verify"),
+        pytest.param(["--env-file", "{env_file}"], "--env-file", id="env file"),
+        pytest.param(["--url", "http://other.lan", "--verify", "false"], "--url and --verify", id="url and verify"),
+    ],
+)
+def test_pihole_refuses_the_options_that_name_another_pi_hole(
+    args: list[str],
+    refused: str,
+    save_config: SaveConfig,
+    tmp_path: Path,
+    runs: list[tuple[FastMCP, dict[str, Any]]],
+) -> None:
+    save_config(PRIMARY, primary="primary-password")
+    env_file = tmp_path / "pihole.env"
+    env_file.write_text(f"PIHOLE_URL={BASE_URL}\n")
+
+    result = CliRunner().invoke(
+        main, ["--pihole", "primary", *(arg.format(env_file=env_file) for arg in args)], env=ENV
+    )
+
+    assert (result.exit_code, f"leave out {refused}." in result.output, runs) == (2, True, [])
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        pytest.param(None, "Can't read {config_dir}/config.toml: No such file or directory.", id="nothing saved"),
+        pytest.param(PRIMARY, "has no [secondary] Pi-hole.", id="no such Pi-hole"),
+    ],
+)
+def test_pihole_reports_a_saved_pi_hole_it_cannot_load(
+    config: str | None,
+    message: str,
+    config_dir: Path,
+    save_config: SaveConfig,
+    runs: list[tuple[FastMCP, dict[str, Any]]],
+) -> None:
+    if config is not None:
+        save_config(config, primary="primary-password")
+
+    result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV)
+
+    assert (result.exit_code, message.format(config_dir=config_dir) in result.output, runs) == (1, True, [])
 
 
 def test_python_dash_m_runs_the_command(

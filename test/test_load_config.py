@@ -1,5 +1,6 @@
 import shutil
 import ssl
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -16,60 +17,47 @@ CA_SUBJECT = ((("commonName", "gravitywell test CA"),),)
 
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "https://secondary.lan"\nverify = false\n'
+# conftest.py's `save_config` fixture.
+type SaveConfig = Callable[..., None]
 
 
-@pytest.fixture
-def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The folder `load_config` reads, in place of the real one."""
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    directory = tmp_path / "config" / "gravitywell"
-    directory.mkdir(parents=True)
-    return directory
-
-
-def save(directory: Path, config: str, **passwords: str) -> None:
-    (directory / "config.toml").write_text(config, encoding="utf-8")
-    for name, password in passwords.items():
-        (directory / f"{name}.env").write_text(f"PIHOLE_PASSWORD='{password}'\n", encoding="utf-8")
-
-
-def test_load_config_loads_the_primary_by_default(config_dir: Path) -> None:
-    save(config_dir, PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
+def test_load_config_loads_the_primary_by_default(save_config: SaveConfig) -> None:
+    save_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
     assert load_config() == PiHoleConfig("http://primary.lan", "primary-password", True)
 
 
-def test_load_config_loads_the_secondary(config_dir: Path) -> None:
-    save(config_dir, PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
+def test_load_config_loads_the_secondary(save_config: SaveConfig) -> None:
+    save_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
     assert load_config("secondary") == PiHoleConfig("https://secondary.lan", "secondary-password", False)
 
 
-def test_load_config_ignores_the_environment(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    save(config_dir, PRIMARY, primary="primary-password")
+def test_load_config_ignores_the_environment(save_config: SaveConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    save_config(PRIMARY, primary="primary-password")
     monkeypatch.setenv("PIHOLE_URL", "http://other.lan")
     monkeypatch.setenv("PIHOLE_PASSWORD", "other-password")
 
     assert load_config() == PiHoleConfig("http://primary.lan", "primary-password", True)
 
 
-def test_load_config_reads_the_password_as_written(config_dir: Path) -> None:
-    save(config_dir, PRIMARY)
+def test_load_config_reads_the_password_as_written(config_dir: Path, save_config: SaveConfig) -> None:
+    save_config(PRIMARY)
     # Double quotes, in which python-dotenv would expand ${HOME} if asked to.
     (config_dir / "primary.env").write_text('PIHOLE_PASSWORD="pass $word ${HOME}"\n', encoding="utf-8")
 
     assert load_config().password == "pass $word ${HOME}"
 
 
-def test_load_config_reads_an_empty_password(config_dir: Path) -> None:
+def test_load_config_reads_an_empty_password(save_config: SaveConfig) -> None:
     # For a Pi-hole that has no password.
-    save(config_dir, PRIMARY, primary="")
+    save_config(PRIMARY, primary="")
 
     assert load_config().password == ""
 
 
-def test_the_repr_leaves_out_the_password(config_dir: Path) -> None:
-    save(config_dir, PRIMARY, primary="primary-password")
+def test_the_repr_leaves_out_the_password(save_config: SaveConfig) -> None:
+    save_config(PRIMARY, primary="primary-password")
 
     assert "primary-password" not in repr(load_config())
 
@@ -87,7 +75,8 @@ def test_load_config_looks_in_dot_config_without_an_absolute_xdg_config_home(
         monkeypatch.setenv("XDG_CONFIG_HOME", xdg_config_home)
     directory = tmp_path / ".config" / "gravitywell"
     directory.mkdir(parents=True)
-    save(directory, PRIMARY, primary="primary-password")
+    (directory / "config.toml").write_text(PRIMARY, encoding="utf-8")
+    (directory / "primary.env").write_text("PIHOLE_PASSWORD=primary-password\n", encoding="utf-8")
 
     assert load_config().url == "http://primary.lan"
 
@@ -102,7 +91,7 @@ def test_load_config_looks_in_dot_config_without_an_absolute_xdg_config_home(
     ids=["relative to the folder", "absolute", "in the home folder"],
 )
 def test_load_config_trusts_the_ca_file_saved(
-    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str, location: str
+    save_config: SaveConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str, location: str
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     # So a relative path read against the working directory isn't found.
@@ -111,7 +100,7 @@ def test_load_config_trusts_the_ca_file_saved(
     ca_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(CA_FILE, ca_file)
     verify = written.format(tmp_path=tmp_path.as_posix())
-    save(config_dir, f'[primary]\nurl = "https://pi.hole"\nverify = "{verify}"\n', primary="primary-password")
+    save_config(f'[primary]\nurl = "https://pi.hole"\nverify = "{verify}"\n', primary="primary-password")
 
     context = load_config().verify
 
@@ -120,8 +109,8 @@ def test_load_config_trusts_the_ca_file_saved(
 
 
 @pytest.mark.parametrize("missing", ["config.toml", "primary.env", "ca.pem"])
-def test_load_config_names_a_missing_file(config_dir: Path, missing: str) -> None:
-    save(config_dir, '[primary]\nurl = "https://pi.hole"\nverify = "ca.pem"\n', primary="primary-password")
+def test_load_config_names_a_missing_file(config_dir: Path, save_config: SaveConfig, missing: str) -> None:
+    save_config('[primary]\nurl = "https://pi.hole"\nverify = "ca.pem"\n', primary="primary-password")
     shutil.copy(CA_FILE, config_dir / "ca.pem")
     (config_dir / missing).unlink()
 
@@ -165,8 +154,10 @@ def test_load_config_names_a_missing_file(config_dir: Path, missing: str) -> Non
         pytest.param(PRIMARY, "PIHOLE_PASSWORD\n", "doesn't set PIHOLE_PASSWORD", id="password no value"),
     ],
 )
-def test_load_config_refuses_a_wrong_value(config_dir: Path, config: str, env: str | None, message: str) -> None:
-    save(config_dir, config, primary="primary-password")
+def test_load_config_refuses_a_wrong_value(
+    config_dir: Path, save_config: SaveConfig, config: str, env: str | None, message: str
+) -> None:
+    save_config(config, primary="primary-password")
     if env is not None:
         (config_dir / "primary.env").write_text(env, encoding="utf-8")
 
