@@ -6,7 +6,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 
 import anyio
-import httpx2
+from httpx2 import URL, AsyncClient, Auth, Client, HTTPError, Request, Response
 
 from gravitywell.models import Session, SessionResponse
 
@@ -23,10 +23,10 @@ class _Login:
     """A session, with the URL that issued it, where logging out goes."""
 
     session: Session
-    url: httpx2.URL
+    url: URL
 
 
-class PiHoleAuth(httpx2.Auth):
+class PiHoleAuth(Auth):
     """Log in to a Pi-hole with a password, and send its session on requests.
 
     Pass it as a client's `auth=`:
@@ -37,7 +37,7 @@ class PiHoleAuth(httpx2.Auth):
     It logs in before the first request (`POST /api/auth`), sends the session in
     the `X-FTL-SID` header, and logs in again once if a request gets a 401.
     Concurrent requests share one login, since a Pi-hole allows only a few
-    sessions at a time. A failed login raises `httpx2.HTTPStatusError` with
+    sessions at a time. A failed login raises `HTTPStatusError` with
     the login's response. The clients log out when they close.
 
     Use an application password, which Pi-hole's settings create. Two-factor
@@ -55,7 +55,7 @@ class PiHoleAuth(httpx2.Auth):
         self._sync_lock = threading.Lock()
         self._async_lock = anyio.Lock()
 
-    def sync_auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+    def sync_auth_flow(self, request: Request) -> Generator[Request, Response, None]:
         rejected: _Login | None = None
         for _ in range(_ATTEMPTS):
             with self._sync_lock:
@@ -72,7 +72,7 @@ class PiHoleAuth(httpx2.Auth):
                 return
             rejected = login
 
-    async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+    async def async_auth_flow(self, request: Request) -> AsyncGenerator[Request, Response]:
         rejected: _Login | None = None
         for _ in range(_ATTEMPTS):
             async with self._async_lock:
@@ -89,7 +89,7 @@ class PiHoleAuth(httpx2.Auth):
                 return
             rejected = login
 
-    def log_out(self, client: httpx2.Client) -> None:
+    def log_out(self, client: Client) -> None:
         """Log out of the session through `client`, if there is one.
 
         The clients call it when they close. A failed logout is ignored: the
@@ -97,10 +97,10 @@ class PiHoleAuth(httpx2.Auth):
         """
         login, self._login = self._login, None
         if login is not None and login.session.sid is not None:
-            with suppress(httpx2.HTTPError):
-                client.delete(login.url, headers={_SID_HEADER: login.session.sid}, auth=httpx2.Auth())
+            with suppress(HTTPError):
+                client.delete(login.url, headers={_SID_HEADER: login.session.sid}, auth=Auth())
 
-    async def alog_out(self, client: httpx2.AsyncClient) -> None:
+    async def alog_out(self, client: AsyncClient) -> None:
         """Log out of the session through `client`, if there is one.
 
         The async clients call it when they close. A failed logout is ignored:
@@ -108,26 +108,26 @@ class PiHoleAuth(httpx2.Auth):
         """
         login, self._login = self._login, None
         if login is not None and login.session.sid is not None:
-            with suppress(httpx2.HTTPError):
-                await client.delete(login.url, headers={_SID_HEADER: login.session.sid}, auth=httpx2.Auth())
+            with suppress(HTTPError):
+                await client.delete(login.url, headers={_SID_HEADER: login.session.sid}, auth=Auth())
 
-    def _login_request(self, request: httpx2.Request) -> httpx2.Request:
+    def _login_request(self, request: Request) -> Request:
         # Requests made in an auth flow skip the client's default headers.
         user_agent = request.headers.get("User-Agent")
         headers = {"User-Agent": user_agent} if user_agent is not None else None
         login_url = request.url.copy_with(path=_AUTH_PATH)
         password = self._password if isinstance(self._password, str) else self._password()
-        return httpx2.Request("POST", login_url, json={"password": password}, headers=headers)
+        return Request("POST", login_url, json={"password": password}, headers=headers)
 
 
-def _login_from(response: httpx2.Response) -> _Login:
-    """Read the session, raising `httpx2.HTTPStatusError` for a failed login."""
+def _login_from(response: Response) -> _Login:
+    """Read the session, raising `HTTPStatusError` for a failed login."""
     response.raise_for_status()
     body = SessionResponse.model_validate_json(response.content)
     return _Login(body.session, response.request.url)
 
 
-def _send_session(request: httpx2.Request, session: Session) -> None:
+def _send_session(request: Request, session: Session) -> None:
     if session.sid is None:
         request.headers.pop(_SID_HEADER, None)
     else:

@@ -9,6 +9,7 @@ import re
 import pytest
 
 import gravitywell
+import gravitywell.config
 import gravitywell.models
 from gravitywell.models import BaseResponse
 
@@ -19,6 +20,12 @@ def test_package_exports() -> None:
     )
     for name in gravitywell.__all__:
         assert hasattr(gravitywell, name), name
+
+
+def test_config_exports() -> None:
+    assert sorted(gravitywell.config.__all__) == sorted(["load_config", "PiHoleConfig", "PiHoleName"])
+    for name in gravitywell.config.__all__:
+        assert hasattr(gravitywell.config, name), name
 
 
 def test_models_exports() -> None:

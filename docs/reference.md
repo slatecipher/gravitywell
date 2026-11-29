@@ -12,6 +12,9 @@ Every public name in gravitywell: the clients, the methods on each API area, the
 | `gravitywell.PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component: `{"core": "v6.6", "web": "v6.6.1", "ftl": "v6.9"}`. See [Pi-hole compatibility](compatibility.md). |
 | `gravitywell.__version__` | gravitywell's version, such as `0.1.0`. |
 | `gravitywell.models` | The Pydantic models of request and response bodies, such as `SummaryResponse` and `TimeRange`. Each endpoint returns a model of the whole response body, and each response model has `took`, the seconds the Pi-hole took. |
+| `gravitywell.config.load_config(pihole="primary")` | Loads a saved Pi-hole, `"primary"` or `"secondary"`, from `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`, as a `PiHoleConfig`. A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. See [Saved Pi-holes](connecting.md#saved-pi-holes). |
+| `gravitywell.config.PiHoleConfig` | A saved Pi-hole: its `url`, its `password`, which the `repr` leaves out, and `verify`, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the saved CA file. |
+| `gravitywell.config.PiHoleName` | The names of the saved Pi-holes: `Literal["primary", "secondary"]`. |
 | `gravitywell.mcp.create_server(api, *, areas=None, allow_writes=False, allow_destructive=False)` | Builds a FastMCP server with the AI tools of an `AsyncPiHole`, with the `mcp` extra. See [MCP server](mcp.md). |
 | `gravitywell.mcp.main` | The `gravitywell-mcp` command. See [MCP server](mcp.md#options). |
 

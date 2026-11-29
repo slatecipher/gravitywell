@@ -122,6 +122,46 @@ with (
 
 gravitywell doesn't keep Pi-holes in step: to change both, make the change through each client. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each.
 
+## Saved Pi-holes
+
+Rather than give each script a Pi-hole's URL and password, save them once, for a primary Pi-hole and optionally a secondary, and load one with `load_config()`, from `gravitywell.config`:
+
+<!-- docs_src/connecting/saved.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
+
+# A saved Pi-hole: the primary by default, or "secondary".
+config = load_config("secondary")
+
+with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+    print(api.dns.blocking().blocking)
+```
+
+`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`.
+
+The files are in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path:
+
+| File | What it holds |
+|---|---|
+| `config.toml` | A section for each Pi-hole, with its `url` and `verify`. |
+| `primary.env` | The primary's password, as `PIHOLE_PASSWORD='...'`. |
+| `secondary.env` | The secondary's password, if there's a secondary. |
+
+```toml
+[primary]
+url = "http://192.168.1.2"
+verify = true
+
+[secondary]
+url = "https://pi.hole"
+verify = "tls_ca.crt"  # true, false, or a CA file, relative to this folder or absolute
+```
+
+Each section needs both keys, so a misspelled key is an error rather than a default. `url` is an `http://` or `https://` URL, and a CA file in `verify` is the Pi-hole's certificate authority: see [HTTPS](#https), which also explains why Python 3.13 and later refuse the one a Pi-hole creates. Put each password in single quotes, which keep a `$`, `#` or space as part of it, and inside them write a `'` as `\'` and a `\` as `\\`.
+
+A missing file raises `FileNotFoundError`, and a wrong value raises `ValueError`, each naming the file to fix: `load_config("secondary")` without a `[secondary]` section, for one.
+
 ## HTTPS
 
 A Pi-hole serves its web interface and API over HTTPS too, with a certificate it creates and signs itself at install time. Python doesn't trust that certificate, so tell the client to, with `verify=`. Copy the Pi-hole's certificate authority, `/etc/pihole/tls_ca.crt`, from the Pi-hole, and pass an `ssl.SSLContext` that trusts it:
@@ -142,6 +182,13 @@ with PiHole("https://pi.hole", auth=auth, verify=context) as api:
 ```
 
 The certificate is valid only for the name in the Pi-hole's `webserver.domain` setting, `pi.hole` by default, so connect by that name. Pi-hole's [TLS documentation](https://docs.pi-hole.net/api/tls/) explains its certificates, and how to use one of your own.
+
+Python 3.13 and later check certificates more strictly, and refuse the certificate authority a Pi-hole creates, which has no key usage extension: connecting fails with `CA cert does not include key usage extension`. Python 3.12 accepts it. On 3.13 and later, either:
+
+- Give the Pi-hole a certificate of your own, from a certificate authority that has the extension, as Pi-hole's TLS documentation explains.
+- Or relax that check for this context only, with `context.verify_flags &= ~ssl.VERIFY_X509_STRICT` after creating it. The client still checks that the certificate comes from the Pi-hole's certificate authority and names the host it connects to.
+
+gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `--verify`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
 
 `verify=False` skips the check. Use it only on a network you trust: the connection is still encrypted, but anyone who can intercept it could pose as the Pi-hole and read the password.
 

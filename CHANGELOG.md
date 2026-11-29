@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `gravitywell.config.load_config()`, which loads a saved Pi-hole, the primary or an optional secondary, as a `PiHoleConfig`: its `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. Each Pi-hole's URL and certificate check are in `config.toml`, and its password in `primary.env` or `secondary.env`, in `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`. A missing file raises `FileNotFoundError`, and a wrong value `ValueError` that names the file. See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
+
+### Changed
+
+- `python-dotenv` (`>=1.1`) is a dependency of gravitywell itself, for `load_config()`, rather than only of the `mcp` extra.
+
 ## [0.1.1] - 2026-11-25
 
 ### Fixed

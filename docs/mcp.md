@@ -31,7 +31,7 @@ chmod 600 ~/.config/gravitywell/pihole.env
 |---|---|
 | `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
 | `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
-| `PIHOLE_VERIFY` | How to check an HTTPS certificate: `true` (the default), `false`, or the path of a CA file, such as the Pi-hole's `tls_ca.crt`. See [HTTPS](connecting.md#https). |
+| `PIHOLE_VERIFY` | How to check an HTTPS certificate: `true` (the default), `false`, or the path of a CA file, such as the Pi-hole's `tls_ca.crt`, which Python 3.13 and later refuse. See [HTTPS](connecting.md#https). |
 
 Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact.
 

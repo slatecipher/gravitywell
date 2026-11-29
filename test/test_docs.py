@@ -70,6 +70,15 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     # And a password file, which ends with a newline, as `echo` writes it.
     (tmp_path / "pihole-password").write_text("docs-sample\n")
     monkeypatch.setenv("PIHOLE_PASSWORD_FILE", str(tmp_path / "pihole-password"))
+    # And the saved Pi-holes `load_config()` reads.
+    saved = tmp_path / "config" / "gravitywell"
+    saved.mkdir(parents=True)
+    (saved / "config.toml").write_text(
+        '[primary]\nurl = "http://192.168.1.2"\nverify = true\n[secondary]\nurl = "http://192.168.1.3"\nverify = true\n'
+    )
+    for name in ("primary", "secondary"):
+        (saved / f"{name}.env").write_text("PIHOLE_PASSWORD='docs-sample'\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(ssl.SSLContext, "load_verify_locations", lambda *_, **__: None)
     with contextlib.suppress(RequestSentError):
         namespace = runpy.run_path(str(sample), run_name="docs_sample")
