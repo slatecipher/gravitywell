@@ -1,10 +1,10 @@
-import os
-
 from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
 
-auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])  # an application password
+config = load_config()  # the Pi-hole `gravitywell setup` saved
+auth = PiHoleAuth(config.password)  # an application password
 
-with PiHole("http://pi.hole", auth=auth) as api:
+with PiHole(config.url, auth=auth, verify=config.verify) as api:
     summary = api.stats.summary()  # GET /api/stats/summary -> SummaryResponse
     print(f"{summary.queries.percent_blocked:.1f}% of queries blocked in the last 24 hours")
 

@@ -37,17 +37,23 @@ Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecip
 
 ## Quickstart
 
-Create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**, and put it in the `PIHOLE_PASSWORD` environment variable:
+Create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once: `gravitywell setup` asks for its URL and that password, logs in to check them, and saves them where only you can read them:
+
+```bash
+gravitywell setup
+```
+
+Then load it in your code:
 
 <!-- docs_src/readme/quickstart.py -->
 ```python
-import os
-
 from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
 
-auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])  # an application password
+config = load_config()  # the Pi-hole `gravitywell setup` saved
+auth = PiHoleAuth(config.password)  # an application password
 
-with PiHole("http://pi.hole", auth=auth) as api:
+with PiHole(config.url, auth=auth, verify=config.verify) as api:
     summary = api.stats.summary()  # GET /api/stats/summary -> SummaryResponse
     print(f"{summary.queries.percent_blocked:.1f}% of queries blocked in the last 24 hours")
 
@@ -61,7 +67,7 @@ with PiHole("http://pi.hole", auth=auth) as api:
         print(f"{rule.type} rule ({rule.kind}): {rule.domain}")
 ```
 
-- To keep the URL and password out of your scripts, save them once with `gravitywell setup` and load them with `gravitywell.config.load_config()`, as [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes) explains.
+- Rather than save the Pi-hole, you can give the client its URL and password yourself, such as from an environment variable: `PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))`. [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md) covers both.
 - The client logs in on its first request, reuses that session, and logs out when the `with` block ends: a Pi-hole allows only a few sessions at a time.
 - Each method returns a Pydantic model of the Pi-hole's answer, which your editor and type checker know field by field.
 - A `4xx` or `5xx` answer raises `httpx2.HTTPStatusError`, with the Pi-hole's reason in its response.
@@ -69,7 +75,7 @@ with PiHole("http://pi.hole", auth=auth) as api:
 
 ## Use it from Claude
 
-Save your Pi-hole once. `gravitywell setup` asks for its URL and an application password, logs in to check them, and saves them where only you can read them:
+Create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once: `gravitywell setup` asks for its URL and that password, logs in to check them, and saves them where only you can read them. The commands below use `uvx`, which comes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and runs gravitywell without installing it:
 
 ```bash
 uvx gravitywell setup
