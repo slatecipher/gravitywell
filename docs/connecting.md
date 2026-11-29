@@ -120,7 +120,7 @@ with (
 # Leaving the block logged out of both.
 ```
 
-gravitywell doesn't keep Pi-holes in step: to change both, make the change through each client. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each.
+gravitywell doesn't keep Pi-holes in step: to change both, make the change through each client. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each, such as with `--pihole primary` and `--pihole secondary`.
 
 ## Saved Pi-holes
 
@@ -138,7 +138,7 @@ with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) 
     print(api.dns.blocking().blocking)
 ```
 
-`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`.
+`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#a-saved-pi-hole) serves them too, with `--pihole`.
 
 The files are in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path:
 

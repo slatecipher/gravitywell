@@ -16,16 +16,30 @@ Or let [uv](https://docs.astral.sh/uv/) run it without installing it first, as t
 
 ## Configure
 
-The server reads the Pi-hole's URL and password from the environment, or from a `.env` file that `--env-file` names. The password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords), in a file only you can read:
+The server serves one Pi-hole: a [saved Pi-hole](connecting.md#saved-pi-holes) that `--pihole` names, or else the one the environment names. Either way, the password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords).
+
+### A saved Pi-hole
+
+Save a primary Pi-hole, and optionally a secondary, in `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`, as [Saved Pi-holes](connecting.md#saved-pi-holes) explains:
 
 ```bash
 mkdir -p ~/.config/gravitywell
-cat > ~/.config/gravitywell/pihole.env <<'EOF'
-PIHOLE_URL=http://pi.hole
-PIHOLE_PASSWORD=your-application-password
+cat > ~/.config/gravitywell/config.toml <<'EOF'
+[primary]
+url = "http://pi.hole"
+verify = true
 EOF
-chmod 600 ~/.config/gravitywell/pihole.env
+cat > ~/.config/gravitywell/primary.env <<'EOF'
+PIHOLE_PASSWORD='your-application-password'
+EOF
+chmod 600 ~/.config/gravitywell/primary.env
 ```
+
+Then serve it with `--pihole primary`, or the secondary with `--pihole secondary`. The server reads only the saved files: it ignores `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY`, and refuses `--url`, `--verify` and `--env-file` given with `--pihole`, so one Pi-hole's password never goes to another's URL.
+
+### The environment
+
+Without `--pihole`, the server reads the Pi-hole's URL and password from the environment, or from a `.env` file that `--env-file` names, such as in a container or from a secret manager:
 
 | Variable | What it sets |
 |---|---|
@@ -41,10 +55,12 @@ Variables already in the environment win over the file's, and the file's values 
 
 ```bash
 claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell-mcp --env-file ~/.config/gravitywell/pihole.env
+  uvx --from "gravitywell[mcp]" gravitywell-mcp --pihole primary
 ```
 
-**Claude Desktop, or a project's `.mcp.json` in Claude Code:** add it to the `mcpServers` of the app's configuration file, which Claude Desktop opens from **Settings › Developer › Edit Config**. Give the env file's full path: `~` isn't expanded there.
+For the secondary, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+
+**Claude Desktop, or a project's `.mcp.json` in Claude Code:** add it to the `mcpServers` of the app's configuration file, which Claude Desktop opens from **Settings › Developer › Edit Config**.
 
 ```json
 {
@@ -53,7 +69,7 @@ claude mcp add --scope user pihole -- \
       "command": "uvx",
       "args": [
         "--from", "gravitywell[mcp]", "gravitywell-mcp",
-        "--env-file", "/home/you/.config/gravitywell/pihole.env"
+        "--pihole", "primary"
       ]
     }
   }
@@ -89,7 +105,7 @@ These sets cover common uses:
 For example, to serve the monitoring set:
 
 ```bash
-gravitywell-mcp --env-file ~/.config/gravitywell/pihole.env --areas insights,padd,stats,queries,info
+gravitywell-mcp --pihole primary --areas insights,padd,stats,queries,info
 ```
 
 Keep `insights` in any set: the server's instructions point the model to its tools first. Sets combine, too: add `logs` to the monitoring set when you're troubleshooting.
@@ -123,6 +139,7 @@ The [API reference](reference.md) lists each area's tools.
 
 | Option | Default | What it does |
 |---|---|---|
+| `--pihole primary\|secondary` | | Serves a [saved Pi-hole](#a-saved-pi-hole), rather than `--url` and `PIHOLE_PASSWORD`. Not with `--url`, `--verify` or `--env-file`. |
 | `--env-file FILE` | | Reads `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
 | `--url URL` | `$PIHOLE_URL` | The Pi-hole's URL. |
 | `--verify VALUE` | `$PIHOLE_VERIFY`, else `true` | `true`, `false`, or a CA file to check the certificate against. |
@@ -140,7 +157,7 @@ The [API reference](reference.md) lists each area's tools.
 `--transport http` serves the tools at `http://127.0.0.1:8000/mcp`, for an app that connects to a server rather than launching one:
 
 ```bash
-gravitywell-mcp --env-file ~/.config/gravitywell/pihole.env --transport http
+gravitywell-mcp --pihole primary --transport http
 ```
 
 The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other `--host`, it prints a warning.

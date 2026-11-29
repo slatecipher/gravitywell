@@ -68,22 +68,26 @@ with PiHole("http://pi.hole", auth=auth) as api:
 
 ## Use it from Claude
 
-Put the Pi-hole's URL and application password in a file only you can read:
+Save the Pi-hole's URL in `~/.config/gravitywell/config.toml`, and its application password in `primary.env`, a file only you can read:
 
 ```bash
 mkdir -p ~/.config/gravitywell
-cat > ~/.config/gravitywell/pihole.env <<'EOF'
-PIHOLE_URL=http://pi.hole
-PIHOLE_PASSWORD=your-application-password
+cat > ~/.config/gravitywell/config.toml <<'EOF'
+[primary]
+url = "http://pi.hole"
+verify = true
 EOF
-chmod 600 ~/.config/gravitywell/pihole.env
+cat > ~/.config/gravitywell/primary.env <<'EOF'
+PIHOLE_PASSWORD='your-application-password'
+EOF
+chmod 600 ~/.config/gravitywell/primary.env
 ```
 
 Then add the server to Claude Code:
 
 ```bash
 claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell-mcp --env-file ~/.config/gravitywell/pihole.env
+  uvx --from "gravitywell[mcp]" gravitywell-mcp --pihole primary
 ```
 
 Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps asking for this domain?". It serves read-only tools until you add `--allow-writes` or `--allow-destructive`. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop and other MCP clients, and choosing which tools to serve.

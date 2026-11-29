@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -66,3 +67,33 @@ def route(sent: list[httpx2.Request]) -> Callable[[Mapping[str, object]], httpx2
         return httpx2.MockTransport(handler)
 
     return transport
+
+
+@pytest.fixture
+def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder saved Pi-holes are read from, in place of the real one.
+
+    It points `XDG_CONFIG_HOME` at a temporary folder, so a test never reads
+    the real saved Pi-holes.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    directory = tmp_path / "config" / "gravitywell"
+    directory.mkdir(parents=True)
+    return directory
+
+
+@pytest.fixture
+def save_config(config_dir: Path) -> Callable[..., None]:
+    """Save Pi-holes in `config_dir`.
+
+    `save_config(config, primary="password")` writes `config` as `config.toml`,
+    and each keyword's password in its `.env` file. Test modules name the type:
+    `type SaveConfig = Callable[..., None]`.
+    """
+
+    def save(config: str, **passwords: str) -> None:
+        (config_dir / "config.toml").write_text(config, encoding="utf-8")
+        for name, password in passwords.items():
+            (config_dir / f"{name}.env").write_text(f"PIHOLE_PASSWORD='{password}'\n", encoding="utf-8")
+
+    return save
