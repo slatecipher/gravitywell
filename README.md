@@ -61,6 +61,7 @@ with PiHole("http://pi.hole", auth=auth) as api:
         print(f"{rule.type} rule ({rule.kind}): {rule.domain}")
 ```
 
+- To keep the URL and password out of your scripts, save them once with `gravitywell setup` and load them with `gravitywell.config.load_config()`, as [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes) explains.
 - The client logs in on its first request, reuses that session, and logs out when the `with` block ends: a Pi-hole allows only a few sessions at a time.
 - Each method returns a Pydantic model of the Pi-hole's answer, which your editor and type checker know field by field.
 - A `4xx` or `5xx` answer raises `httpx2.HTTPStatusError`, with the Pi-hole's reason in its response.
@@ -68,19 +69,10 @@ with PiHole("http://pi.hole", auth=auth) as api:
 
 ## Use it from Claude
 
-Save the Pi-hole's URL in `~/.config/gravitywell/config.toml`, and its application password in `primary.env`, a file only you can read:
+Save your Pi-hole once. `gravitywell setup` asks for its URL and an application password, logs in to check them, and saves them where only you can read them:
 
 ```bash
-mkdir -p ~/.config/gravitywell
-cat > ~/.config/gravitywell/config.toml <<'EOF'
-[primary]
-url = "http://pi.hole"
-verify = true
-EOF
-cat > ~/.config/gravitywell/primary.env <<'EOF'
-PIHOLE_PASSWORD='your-application-password'
-EOF
-chmod 600 ~/.config/gravitywell/primary.env
+uvx gravitywell setup
 ```
 
 Then add the server to Claude Code:
@@ -100,6 +92,7 @@ Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods, built on httpx2.
 - **AI tools.** Every endpoint is also a tool for a model, with descriptions written for one, JSON Schemas, safety hints, and errors it can act on. The insights tools answer common questions in one call: why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **An MCP server.** `gravitywell-mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose.
+- **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads and `gravitywell-mcp --pihole` serves.
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, hand a model the session or the password hashes, or let a misspelled setting slip past silently, as Pi-hole would.
 
 ## Guide

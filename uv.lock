@@ -557,6 +557,7 @@ version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
+    { name = "click" },
     { name = "clientx" },
     { name = "httpx2" },
     { name = "pydantic" },
@@ -565,13 +566,11 @@ dependencies = [
 
 [package.optional-dependencies]
 mcp = [
-    { name = "click" },
     { name = "clientx", extra = ["fastmcp"] },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "click" },
     { name = "clientx", extra = ["fastmcp"] },
     { name = "pyright" },
     { name = "pytest" },
@@ -582,7 +581,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4.10" },
-    { name = "click", marker = "extra == 'mcp'", specifier = ">=8.1" },
+    { name = "click", specifier = ">=8.1" },
     { name = "clientx", specifier = ">=0.6.0" },
     { name = "clientx", extras = ["fastmcp"], marker = "extra == 'mcp'", specifier = ">=0.6.0" },
     { name = "httpx2", specifier = ">=2.10.0" },
@@ -593,7 +592,6 @@ provides-extras = ["mcp"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "click", specifier = ">=8.1" },
     { name = "clientx", extras = ["fastmcp"], specifier = ">=0.6.0" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.0.2" },

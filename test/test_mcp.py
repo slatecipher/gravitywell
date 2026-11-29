@@ -20,8 +20,8 @@ type Serve = Callable[[object], httpx2.MockTransport]
 ENV = {"PIHOLE_URL": BASE_URL, "PIHOLE_PASSWORD": PASSWORD, "PIHOLE_VERIFY": None}
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "https://secondary.lan"\nverify = false\n'
-# conftest.py's `save_config` fixture.
-type SaveConfig = Callable[..., None]
+# conftest.py's `write_config` fixture.
+type WriteConfig = Callable[..., None]
 
 
 def tool_names(**options: Any) -> set[str]:
@@ -237,9 +237,9 @@ def test_a_missing_env_file_is_refused(tmp_path: Path, runs: list[tuple[FastMCP,
 
 
 def test_pihole_serves_a_saved_pi_hole_and_ignores_the_environment(
-    save_config: SaveConfig, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
+    write_config: WriteConfig, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    save_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
+    write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
     result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV | {"PIHOLE_VERIFY": "true"})
 
@@ -259,11 +259,11 @@ def test_pihole_serves_a_saved_pi_hole_and_ignores_the_environment(
 def test_pihole_refuses_the_options_that_name_another_pi_hole(
     args: list[str],
     refused: str,
-    save_config: SaveConfig,
+    write_config: WriteConfig,
     tmp_path: Path,
     runs: list[tuple[FastMCP, dict[str, Any]]],
 ) -> None:
-    save_config(PRIMARY, primary="primary-password")
+    write_config(PRIMARY, primary="primary-password")
     env_file = tmp_path / "pihole.env"
     env_file.write_text(f"PIHOLE_URL={BASE_URL}\n")
 
@@ -285,11 +285,11 @@ def test_pihole_reports_a_saved_pi_hole_it_cannot_load(
     config: str | None,
     message: str,
     config_dir: Path,
-    save_config: SaveConfig,
+    write_config: WriteConfig,
     runs: list[tuple[FastMCP, dict[str, Any]]],
 ) -> None:
     if config is not None:
-        save_config(config, primary="primary-password")
+        write_config(config, primary="primary-password")
 
     result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV)
 

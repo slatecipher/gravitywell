@@ -124,7 +124,15 @@ gravitywell doesn't keep Pi-holes in step: to change both, make the change throu
 
 ## Saved Pi-holes
 
-Rather than give each script a Pi-hole's URL and password, save them once, for a primary Pi-hole and optionally a secondary, and load one with `load_config()`, from `gravitywell.config`:
+Rather than give each script a Pi-hole's URL and password, save them once, for a primary Pi-hole and optionally a secondary, with `gravitywell setup`:
+
+```bash
+gravitywell setup
+```
+
+It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
+
+Then load a saved Pi-hole with `load_config()`, from `gravitywell.config`:
 
 <!-- docs_src/connecting/saved.py -->
 ```python
@@ -140,7 +148,7 @@ with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) 
 
 `load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#a-saved-pi-hole) serves them too, with `--pihole`.
 
-The files are in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path:
+setup saves the files in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path, and makes the folder and the files readable only by you. Run it again to change them: it asks before replacing them, and removes `secondary.env` when there's no secondary anymore. To write the files by hand instead:
 
 | File | What it holds |
 |---|---|

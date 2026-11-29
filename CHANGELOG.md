@@ -11,9 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `gravitywell.config.load_config()`, which loads a saved Pi-hole, the primary or an optional secondary, as a `PiHoleConfig`: its `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. Each Pi-hole's URL and certificate check are in `config.toml`, and its password in `primary.env` or `secondary.env`, in `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`. A missing file raises `FileNotFoundError`, and a wrong value `ValueError` that names the file. See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
 
 - `gravitywell-mcp --pihole primary`, or `--pihole secondary`, serves a saved Pi-hole, as `load_config()` loads it, rather than the one `PIHOLE_URL` and `PIHOLE_PASSWORD` name. With `--pihole`, the server ignores those variables and `PIHOLE_VERIFY`, and refuses `--url`, `--verify` and `--env-file`, so one Pi-hole's password never goes to another's URL. See [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#a-saved-pi-hole).
+- `gravitywell`, a command in the core package, and `gravitywell setup`, which asks for a primary Pi-hole's URL and application password, and optionally a secondary's, logs in to check each, and saves them for `load_config()` and `gravitywell-mcp --pihole`, with the folder and files readable only by you. It says why a Pi-hole failed, such as a refused password, and asks before saving it anyway, or before replacing Pi-holes saved before. It also runs as `python -m gravitywell`.
 
 ### Changed
 
+- `click` (`>=8.1`) is a dependency of gravitywell itself, for the `gravitywell` command, rather than only of the `mcp` extra. `import gravitywell` doesn't import it.
 - `python-dotenv` (`>=1.1`) is a dependency of gravitywell itself, for `load_config()`, rather than only of the `mcp` extra.
 
 ## [0.1.1] - 2026-11-25
