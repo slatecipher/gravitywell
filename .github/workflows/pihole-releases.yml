@@ -1,0 +1,37 @@
+name: Pi-hole releases
+
+# Each week, compare Pi-hole's latest releases with PIHOLE_VERSIONS, and open an
+# issue with FTL's API changes when one is newer (scripts/pihole_releases.py).
+on:
+  schedule:
+    - cron: "23 7 * * 1" # Mondays at 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        run: uv python install
+
+      # The script imports gravitywell for PIHOLE_VERSIONS, and needs nothing else.
+      - name: Install gravitywell
+        run: uv sync --locked --no-dev
+
+      - name: Compare Pi-hole's releases with PIHOLE_VERSIONS
+        run: uv run --no-sync python scripts/pihole_releases.py
+        env:
+          GH_TOKEN: ${{ github.token }}
