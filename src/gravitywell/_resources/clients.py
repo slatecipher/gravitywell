@@ -12,12 +12,10 @@ from gravitywell.models import ChangedClientsResponse, ClientKey, ClientsRespons
 _BATCH_DELETE = ToolOptions(destructive=True, idempotent=True)
 
 
-class ClientsBatch(Resource, tags=["clients"]):
+class ClientsBatch(Resource, prefix="/clients", tags=["clients"]):
     """Change several clients at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/clients:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     def delete(self, clients: Annotated[list[ClientKey], Json()]) -> None:
         """Delete several clients at once.
 
@@ -141,12 +139,10 @@ class Clients(Resource, prefix="/clients", tags=["clients"]):
         ...
 
 
-class AsyncClientsBatch(AsyncResource, tags=["clients"]):
+class AsyncClientsBatch(AsyncResource, prefix="/clients", tags=["clients"]):
     """Change several clients at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/clients:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     async def delete(self, clients: Annotated[list[ClientKey], Json()]) -> None:
         """Delete several clients at once.
 

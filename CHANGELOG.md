@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- gravitywell requires ClientX 0.8.0 (`clientx>=0.8.0`), which joins a resource's prefix and a custom-method path such as `:batchDelete` without a slash. The batch deletes send the same requests as before.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed

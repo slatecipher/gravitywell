@@ -12,12 +12,10 @@ from gravitywell.models import ChangedDomainsResponse, DomainRuleKey, DomainsRes
 _BATCH_DELETE = ToolOptions(destructive=True, idempotent=True)
 
 
-class DomainsBatch(Resource, tags=["domains"]):
+class DomainsBatch(Resource, prefix="/domains", tags=["domains"]):
     """Change several domain rules at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/domains:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     def delete(self, rules: Annotated[list[DomainRuleKey], Json()]) -> None:
         """Delete several allow or deny rules at once.
 
@@ -180,12 +178,10 @@ class Domains(Resource, prefix="/domains", tags=["domains"]):
         ...
 
 
-class AsyncDomainsBatch(AsyncResource, tags=["domains"]):
+class AsyncDomainsBatch(AsyncResource, prefix="/domains", tags=["domains"]):
     """Change several domain rules at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/domains:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     async def delete(self, rules: Annotated[list[DomainRuleKey], Json()]) -> None:
         """Delete several allow or deny rules at once.
 
