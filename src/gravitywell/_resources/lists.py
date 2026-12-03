@@ -12,12 +12,10 @@ from gravitywell.models import ChangedListsResponse, ListKey, ListsResponse, Lis
 _BATCH_DELETE = ToolOptions(destructive=True, idempotent=True)
 
 
-class ListsBatch(Resource, tags=["lists"]):
+class ListsBatch(Resource, prefix="/lists", tags=["lists"]):
     """Change several subscribed lists at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/lists:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     def delete(self, lists: Annotated[list[ListKey], Json()]) -> None:
         """Unsubscribe the Pi-hole from several lists at once.
 
@@ -141,12 +139,10 @@ class Lists(Resource, prefix="/lists", tags=["lists"]):
         ...
 
 
-class AsyncListsBatch(AsyncResource, tags=["lists"]):
+class AsyncListsBatch(AsyncResource, prefix="/lists", tags=["lists"]):
     """Change several subscribed lists at once."""
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/lists:batchDelete", tool_options=_BATCH_DELETE)
+    @method.post(":batchDelete", tool_options=_BATCH_DELETE)
     async def delete(self, lists: Annotated[list[ListKey], Json()]) -> None:
         """Unsubscribe the Pi-hole from several lists at once.
 

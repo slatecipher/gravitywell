@@ -57,7 +57,7 @@ Read ClientX from its public repo, as an outside user would: its [`llms.txt`](ht
 - An endpoint over a time range takes `time_range: Annotated[TimeRange, Query()]` (`models/_time.py`): ClientX spreads the model into `from` and `until`, and its serializers send Unix seconds, so callers and models pass `datetime`s with a timezone. A serializer on a parameter itself raises `DefinitionError`, and Pydantic's `AwareDatetime` isn't a plain value ClientX spreads, hence `datetime` with a validator.
 - Resource prefixes are absolute, also when nested: a resource mounted on another repeats its parent's prefix (`HistoryDatabase(prefix="/history/database")` on `History(prefix="/history")`). Dropping the parent's part sends requests to the wrong path. ClientX #178 proposes relative prefixes.
 - To guard an endpoint, or convert an argument ClientX can't send as is (`info.delete_messages()` joins a list of IDs into one path segment), give the raw request a private name, such as `_delete`, which ClientX 0.5 leaves out of AI tools (ClientX #179), and make the public method a `@tool` (`clientx.tools`) that checks first and raises `ArgumentError`: ClientX turns it into a `ToolError` whose message reaches the model. `groups.delete()` refuses the Default group this way.
-- ClientX joins a resource's prefix and path with `/`, so declare Pi-hole's `:batchDelete` paths with the full path (`"/domains:batchDelete"`) on a resource without that prefix (ClientX #173).
+- Declare Pi-hole's `:batchDelete` paths as `":batchDelete"` on a resource with the area's prefix (`DomainsBatch(prefix="/domains")`): ClientX joins a path that starts with `:` to the prefix without a slash (0.8, #173).
 
 ## Pi-hole
 

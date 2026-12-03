@@ -29,7 +29,7 @@ dependencies = [
     "anyio>=4.10",
     # The `gravitywell` command, `gravitywell setup` first.
     "click>=8.1",
-    "clientx>=0.7.0",
+    "clientx>=0.8.0",
     # Imported directly (`PiHoleAuth` is an `httpx2.Auth`), not only through ClientX.
     "httpx2>=2.10.0",
     "pydantic>=2.12.5",
@@ -46,7 +46,7 @@ Changelog = "https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.
 [project.optional-dependencies]
 # `gravitywell.mcp` and the `gravitywell-mcp` command: an MCP server for the
 # AI tools, on FastMCP.
-mcp = ["clientx[fastmcp]>=0.7.0"]
+mcp = ["clientx[fastmcp]>=0.8.0"]
 
 [project.scripts]
 gravitywell = "gravitywell._cli:cli"
@@ -59,7 +59,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     # The `mcp` extra's dependencies, so tests and pyright see them.
-    "clientx[fastmcp]>=0.7.0",
+    "clientx[fastmcp]>=0.8.0",
     "pyright>=1.1.411",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",

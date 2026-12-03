@@ -24,18 +24,16 @@ def _refuse_default_group(groups: Iterable[Group], *, parameter: str) -> None:
         raise ArgumentError(msg, parameter=parameter)
 
 
-class GroupsBatch(Resource, tags=["groups"]):
+class GroupsBatch(Resource, prefix="/groups", tags=["groups"]):
     """Change several groups at once."""
 
     # Raw requests for `delete` below, which checks for the Default group
     # first. ClientX leaves private names out of AI tools, so a model can't
     # go around that check.
-    @method.get("/groups")
+    @method.get()
     def _groups(self) -> GroupsResponse: ...
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/groups:batchDelete")
+    @method.post(":batchDelete")
     def _delete(self, groups: Annotated[list[GroupKey], Json()]) -> None: ...
 
     @tool(destructive=True, idempotent=True)
@@ -178,18 +176,16 @@ class Groups(Resource, prefix="/groups", tags=["groups"]):
         ...
 
 
-class AsyncGroupsBatch(AsyncResource, tags=["groups"]):
+class AsyncGroupsBatch(AsyncResource, prefix="/groups", tags=["groups"]):
     """Change several groups at once."""
 
     # Raw requests for `delete` below, which checks for the Default group
     # first. ClientX leaves private names out of AI tools, so a model can't
     # go around that check.
-    @method.get("/groups")
+    @method.get()
     async def _groups(self) -> GroupsResponse: ...
 
-    # The full path: ClientX joins a prefix and `:batchDelete` with a slash
-    # (ClientX #173).
-    @method.post("/groups:batchDelete")
+    @method.post(":batchDelete")
     async def _delete(self, groups: Annotated[list[GroupKey], Json()]) -> None: ...
 
     @tool(destructive=True, idempotent=True)
