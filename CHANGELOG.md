@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Changed
 
 - gravitywell requires ClientX 0.7.0 (`clientx>=0.7.0`), which checks every call's arguments against their types before sending a request. An argument that doesn't fit, such as a rule type other than `allow` or `deny`, a `timer` that isn't positive, or text for a count, raises `clientx.ArgumentError`, naming it in `error.parameter`, and nothing is sent. With ClientX 0.6, such a call went to the Pi-hole. **Breaking:** code that sent such an argument gets an `ArgumentError` in place of the Pi-hole's `httpx2.HTTPStatusError`, or in place of a request that went through. Code that uses ClientX 0.6 for clients of its own has to move to 0.7.0: see ClientX's [changelog](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md).
@@ -61,7 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.clients`, the clients the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and the groups they're in: `list()`, `get()`, `add()` (one or several, reporting which were saved), `update()`, `delete()`, `batch.delete()`, and `suggestions()` for devices seen but not configured yet (`/api/clients`).
 - `gravitywell.PIHOLE_VERSIONS`, the Pi-hole release gravitywell was modeled on and tested against: core v6.6, web v6.6.1 and FTL v6.9, keyed by component as `api.info.version()` names them.
 
-[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/slatecipher/gravitywell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slatecipher/gravitywell/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/slatecipher/gravitywell/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/slatecipher/gravitywell/releases/tag/v0.1.0
