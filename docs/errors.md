@@ -6,7 +6,7 @@ gravitywell raises the errors of the libraries it's built on: httpx2 for request
 |---|---|
 | `httpx2.HTTPStatusError` | The Pi-hole answered with a `4xx` or `5xx` status, including a failed login. `error.response` holds its answer. |
 | `httpx2.RequestError` | The Pi-hole couldn't be reached: a connection refused, a name that doesn't resolve, a certificate that isn't trusted (`httpx2.ConnectError`), or a timeout (`httpx2.TimeoutException`). |
-| `clientx.ArgumentError` | gravitywell refused a call before changing anything. It's a `ValueError`, and its message says why. |
+| `clientx.ArgumentError` | gravitywell refused a call before sending anything: an argument that doesn't fit its type, or one of the [checks below](#arguments-gravitywell-refuses). It's a `ValueError`, and its message says why. |
 | `pydantic.ValidationError` | An argument model is invalid, such as a `TimeRange` without a timezone, or the Pi-hole's answer doesn't fit its model, which can happen with a Pi-hole release that changed it. |
 | `clientx.tools.ToolError` | From an AI tool's `call()` only: what went wrong, for the model. See [AI tools](ai-tools.md#calling-tools). |
 
@@ -52,6 +52,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 Some calls would do harm Pi-hole doesn't guard against, or need checking that Pi-hole skips silently. gravitywell checks them first, and raises `clientx.ArgumentError`, naming the argument in `error.parameter`:
 
+- An argument that doesn't fit its type, such as a rule type other than `allow` or `deny`, a `timer` that isn't positive, or text for a count. ClientX checks every call's arguments this way, leniently, so `"10"` for a count is fine. The error's cause is Pydantic's `ValidationError`.
 - Deleting the Default group, whatever its name.
 - A setting outside the [topics `api.config` covers](settings.md#other-settings), one it refuses to change, or a key Pi-hole doesn't have, which it would skip without a word.
 - Deleting a local DNS record, CNAME record, reverse server or static lease that doesn't exist, or a record that names other hostnames too.

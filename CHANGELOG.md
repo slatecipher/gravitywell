@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- gravitywell requires ClientX 0.7.0 (`clientx>=0.7.0`), which checks every call's arguments against their types before sending a request. An argument that doesn't fit, such as a rule type other than `allow` or `deny`, a `timer` that isn't positive, or text for a count, raises `clientx.ArgumentError`, naming it in `error.parameter`, and nothing is sent. With ClientX 0.6, such a call went to the Pi-hole. **Breaking:** code that sent such an argument gets an `ArgumentError` in place of the Pi-hole's `httpx2.HTTPStatusError`, or in place of a request that went through. Code that uses ClientX 0.6 for clients of its own has to move to 0.7.0: see ClientX's [changelog](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md).
+
 ## [0.2.0] - 2026-11-29
 
 ### Added
