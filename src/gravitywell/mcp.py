@@ -84,11 +84,12 @@ that use the secondary get the same answers.
 """
 
 _REPLICATE_DESCRIPTION = """\
-Make the secondary Pi-hole a replica of this one, the primary.
+Copy this Pi-hole's rules, lists and DNS settings to the secondary Pi-hole, once.
 
-Use it when the user asks to sync or replicate the Pi-holes, such as after \
-changing this Pi-hole's domain rules, lists, groups, clients or DNS settings. \
-It replaces the secondary's groups, lists, domain rules and clients with this \
+Use it when the user asks to sync the Pi-holes, such as after changing this \
+Pi-hole's domain rules, lists, groups, clients or DNS settings. It copies them \
+as they are now: the secondary doesn't follow later changes, so call it again \
+after them. It replaces the secondary's groups, lists, domain rules and clients with this \
 Pi-hole's, and sets its `dns`, `resolver` and `database` settings, such as \
 local DNS records and upstreams, to this Pi-hole's. The secondary keeps its own \
 passwords, web server, DHCP and NTP settings, the interface, port, listening \
@@ -181,9 +182,9 @@ def create_server(
 
     It registers the tools of the areas named, or of every area, that `access`
     allows. With a `secondary` and `Access.DESTRUCTIVE`, it also registers
-    `replicate_to_secondary`, in the `replicate` area, which makes the
-    secondary a replica of `api`. The server closes the clients, logging out,
-    when it stops.
+    `replicate_to_secondary`, in the `replicate` area, which copies `api`'s
+    rules, lists and DNS settings to the secondary when called. The server
+    closes the clients, logging out, when it stops.
 
     Args:
         api: The client the tools call the Pi-hole through: the primary, when

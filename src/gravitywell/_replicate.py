@@ -1,10 +1,11 @@
-"""Replicate a primary Pi-hole onto a secondary: `replicate` and `areplicate`.
+"""Copy a primary Pi-hole onto a secondary: `replicate` and `areplicate`.
 
-A replica has the primary's groups, lists, domain rules and clients, restored
-from a Teleporter backup, and its DNS, resolver and database settings, copied
-key by key. A Teleporter restore of the settings would copy the passwords and
-the web server's settings too, so the secondary keeps its own of those, and of
-the settings that describe its machine, such as the interface DNS listens on.
+Each call copies once. Afterwards, the secondary has the primary's groups,
+lists, domain rules and clients, restored from a Teleporter backup, and its DNS,
+resolver and database settings, copied key by key. A Teleporter restore of the
+settings would copy the passwords and the web server's settings too, so the
+secondary keeps its own of those, and of the settings that describe its machine,
+such as the interface DNS listens on.
 """
 
 import time
@@ -118,17 +119,18 @@ async def _asettings(api: AsyncPiHole) -> list[ConfigSetting]:
 
 
 def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True) -> ReplicationReport:
-    """Make the secondary Pi-hole a replica of the primary.
+    """Copy the primary Pi-hole's rules, lists and settings to the secondary.
 
-    It restores the primary's groups, lists, domain rules and clients onto the
-    secondary, replacing its own, from a Teleporter backup that never leaves
-    memory. It updates the secondary's gravity, so the lists' domains take
-    effect, then copies the primary's `dns`, `resolver` and `database`
-    settings, such as local DNS records and upstreams, in one change. The
-    secondary keeps its passwords, web server, DHCP and NTP settings, the
-    settings of its own machine (`dns.interface`, `dns.listeningMode`,
-    `dns.port`, `dns.reply` and `dns.hostRecord`), and those an environment
-    variable sets on it.
+    It copies them once, as they are when it runs: the secondary doesn't follow
+    later changes, so call it again after them. It restores the primary's
+    groups, lists, domain rules and clients onto the secondary, replacing its
+    own, from a Teleporter backup that never leaves memory. It updates the
+    secondary's gravity, so the lists' domains take effect, then copies the
+    primary's `dns`, `resolver` and `database` settings, such as local DNS
+    records and upstreams, in one change. The secondary keeps its passwords, web
+    server, DHCP and NTP settings, the settings of its own machine
+    (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
+    `dns.hostRecord`), and those an environment variable sets on it.
 
     It never changes the primary, and reads both Pi-holes before it changes
     the secondary, so a failed read leaves the secondary as it was. The
@@ -168,7 +170,7 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
 
 
 async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gravity: bool = True) -> ReplicationReport:
-    """Make the secondary Pi-hole a replica of the primary: `replicate`, async.
+    """Copy the primary Pi-hole's rules, lists and settings: `replicate`, async.
 
     Args:
         primary: The Pi-hole to copy from. It's only read.

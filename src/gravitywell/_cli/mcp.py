@@ -21,8 +21,10 @@ from gravitywell.config import load_config, load_pi_holes
 # The values of `gravitywell.mcp.Access`, which this module can't import until
 # it runs. Click 8.1 can't make choices of an enum's.
 ACCESS_LEVELS = ("read", "write", "destructive")
-# Where `--http` alone serves.
-DEFAULT_ADDRESS = "127.0.0.1:8000"
+# Where `--http` serves, without an address or a part of one.
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+_BAD_ADDRESS = "Give [HOST][:PORT], such as 127.0.0.1:8000, 127.0.0.1, :8000, 8000 or [::1]:8000."
 _NOTHING_SAVED = "No Pi-hole is saved: save one with `gravitywell setup`, or serve the one PIHOLE_URL names with --env."
 _NO_EXTRA = 'gravitywell mcp needs the mcp extra: pip install "gravitywell[mcp]".'
 _HTTP_WARNING = (
@@ -38,14 +40,43 @@ def _areas(ctx: click.Context, param: click.Parameter, value: str | None) -> lis
 
 
 def _address(ctx: click.Context, param: click.Parameter, value: str | None) -> tuple[str, int] | None:
-    """Read `--http`'s `HOST:PORT`, or `:PORT` on `127.0.0.1`."""
+    """Read `--http`'s address: `HOST:PORT`, or either part alone.
+
+    The part left out is `127.0.0.1` or `8000`, and digits alone are a port.
+    An IPv6 address comes in brackets, as in a URL: `[::1]:8000`. Without
+    them, its colons would read as a port's.
+    """
     if value is None:
         return None
-    host, colon, port = value.rpartition(":")
-    if not colon or not port.isdigit() or not 1 <= int(port) <= 65535:
-        raise click.BadParameter("Give [HOST]:PORT, such as 127.0.0.1:8000 or :8000.")
-    # An IPv6 address comes in brackets, as in a URL: [::1]:8000.
-    return host.removeprefix("[").removesuffix("]") or "127.0.0.1", int(port)
+    if value.isdigit():
+        host, port = "", value
+    elif value.startswith("["):
+        address, bracket, rest = value[1:].partition("]")
+        if not bracket or not _is_ipv6(address) or rest == ":" or (rest and not rest.startswith(":")):
+            raise click.BadParameter(_BAD_ADDRESS)
+        host, port = address, rest.removeprefix(":")
+    elif value.count(":") > 1:
+        raise click.BadParameter("Put an IPv6 address in brackets, such as [::1] or [::1]:8000.")
+    else:
+        host, colon, port = value.partition(":")
+        if not value or (colon and not port):
+            raise click.BadParameter(_BAD_ADDRESS)
+    if port and not _is_port(port):
+        raise click.BadParameter(_BAD_ADDRESS)
+    return host or DEFAULT_HOST, int(port) if port else DEFAULT_PORT
+
+
+def _is_port(value: str) -> bool:
+    """Whether `value` is a TCP port: a number from 1 to 65535."""
+    return value.isdigit() and 1 <= int(value) <= 65535
+
+
+def _is_ipv6(host: str) -> bool:
+    try:
+        ipaddress.IPv6Address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _is_loopback(host: str) -> bool:
@@ -134,11 +165,11 @@ def _clients(
     "--http",
     "address",
     is_flag=False,
-    flag_value=DEFAULT_ADDRESS,
+    flag_value=f"{DEFAULT_HOST}:{DEFAULT_PORT}",
     callback=_address,
-    metavar="[[HOST]:PORT]",
-    help=f"Serve over HTTP at this address, {DEFAULT_ADDRESS} if none, rather than over stdio. It has no "
-    "authentication.",
+    metavar="[HOST][:PORT]",
+    help=f"Serve over HTTP rather than stdio, at {DEFAULT_HOST}:{DEFAULT_PORT} or the part of it given, such as "
+    "9000 or 0.0.0.0:9000. It has no authentication.",
 )
 def mcp_command(
     pihole: Literal["primary", "secondary"] | None,

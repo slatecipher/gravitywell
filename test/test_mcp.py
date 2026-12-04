@@ -382,7 +382,14 @@ def test_variables_already_set_win_over_the_env_file(
         (["--env"], {"PIHOLE_VERIFY": __file__}, "PIHOLE_VERIFY: Can't load the CA file"),
         (["--env", "--pihole", "primary"], {}, "--pihole serves a saved Pi-hole: leave out --env."),
         (["--env", "--areas", "stats,nope"], {}, "Invalid value for --areas: Unknown areas: nope."),
-        (["--env", "--http", "nope"], {}, "Give [HOST]:PORT, such as 127.0.0.1:8000 or :8000."),
+        (["--env", "--http", "::1"], {}, "Put an IPv6 address in brackets, such as [::1] or [::1]:8000."),
+        (["--env", "--http", "pi.lan:"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "pi.lan:http"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "70000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[pi.lan]:9000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1]9000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1]:"], {}, "Give [HOST][:PORT]"),
     ],
 )
 def test_the_command_reports_what_is_missing_or_wrong(
@@ -397,9 +404,13 @@ def test_the_command_reports_what_is_missing_or_wrong(
     ("args", "host", "port", "warned"),
     [
         pytest.param(["--http"], "127.0.0.1", 8000, False, id="the default"),
-        pytest.param(["--http", ":8765"], "127.0.0.1", 8765, False, id="a port"),
-        pytest.param(["--http", "localhost:8765"], "localhost", 8765, False, id="localhost"),
-        pytest.param(["--http", "0.0.0.0:8765"], "0.0.0.0", 8765, True, id="every address"),  # noqa: S104
+        pytest.param(["--http", "9000"], "127.0.0.1", 9000, False, id="a port alone"),
+        pytest.param(["--http", ":9000"], "127.0.0.1", 9000, False, id="a port after a colon"),
+        pytest.param(["--http", "127.0.0.1"], "127.0.0.1", 8000, False, id="a host alone"),
+        pytest.param(["--http", "localhost:9000"], "localhost", 9000, False, id="localhost"),
+        pytest.param(["--http", "[::1]"], "::1", 8000, False, id="an IPv6 host alone"),
+        pytest.param(["--http", "[::1]:9000"], "::1", 9000, False, id="an IPv6 host and port"),
+        pytest.param(["--http", "0.0.0.0:9000"], "0.0.0.0", 9000, True, id="every address"),  # noqa: S104
     ],
 )
 def test_http_serves_at_an_address_and_warns_when_others_can_reach_it(

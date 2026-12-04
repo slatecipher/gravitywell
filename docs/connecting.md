@@ -124,7 +124,7 @@ To change both, make the change through each client, or make the change on the p
 
 ### Replicas
 
-`replicate()` makes a secondary Pi-hole a replica of the primary, so devices get the same answers from either: `areplicate()` for `AsyncPiHole` clients.
+`replicate()` copies the primary Pi-hole's rules, lists and settings to the secondary, so devices get the same answers from either: `areplicate()` for `AsyncPiHole` clients. It copies once, as they are when it runs. The secondary doesn't follow later changes, so run it again after them, such as with `gravitywell replicate` from cron.
 
 <!-- docs_src/connecting/replicate.py -->
 ```python

@@ -1,4 +1,4 @@
-"""`gravitywell replicate`, which makes the saved secondary a replica."""
+"""`gravitywell replicate`, which copies the saved primary to the secondary."""
 
 import click
 from httpx2 import HTTPStatusError, RequestError
@@ -21,14 +21,15 @@ _TABLE_PREFIX = "etc/pihole/gravity.db->"
     help="Leave the secondary's gravity as it is: a list it didn't have blocks nothing there until its next update.",
 )
 def replicate_command(update_gravity: bool) -> None:
-    """Make the saved secondary Pi-hole a replica of the saved primary.
+    """Copy the saved primary's rules, lists and settings to the secondary.
 
     It copies the primary's groups, lists, domain rules and clients, and its
     DNS, resolver and database settings, such as local DNS records and
-    upstreams, then updates the secondary's gravity. The secondary keeps its
-    passwords, web server, DHCP and NTP settings, the settings of its own
-    machine, and those an environment variable sets. It never changes the
-    primary. With application passwords, both Pi-holes need
+    upstreams, as they are now, then updates the secondary's gravity. It copies
+    once: run it again after changing the primary, such as from cron. The
+    secondary keeps its passwords, web server, DHCP and NTP settings, the
+    settings of its own machine, and those an environment variable sets. It
+    never changes the primary. With application passwords, both Pi-holes need
     webserver.api.app_sudo on.
     """
     pi_holes = load_saved(load_pi_holes)

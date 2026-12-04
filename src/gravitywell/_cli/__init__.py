@@ -1,7 +1,8 @@
 """The `gravitywell` command, and `python -m gravitywell`.
 
 - `gravitywell setup` saves a primary Pi-hole, and optionally a secondary.
-- `gravitywell replicate` makes the saved secondary a replica of the primary.
+- `gravitywell replicate` copies the saved primary's rules, lists and settings
+  to the saved secondary.
 - `gravitywell mcp` serves the AI tools over MCP, with the `mcp` extra.
 
 `import gravitywell` never imports this package, so the library doesn't load

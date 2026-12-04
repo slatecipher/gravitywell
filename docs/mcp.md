@@ -30,7 +30,7 @@ uvx gravitywell setup
 
 ### Two Pi-holes
 
-Serving the primary with a secondary saved, and `--access destructive`, the server adds `replicate_to_secondary`, which makes the secondary a [replica](connecting.md#replicas) of the primary: its groups, lists, domain rules and clients, and its DNS settings. Make changes through the primary, then ask the model to sync the Pi-holes. The secondary keeps its own passwords, web server, DHCP and network settings. `gravitywell replicate` does the same from the command line, without a model, such as from cron.
+Serving the primary with a secondary saved, and `--access destructive`, the server adds `replicate_to_secondary`, which [copies](connecting.md#replicas) the primary's groups, lists, domain rules and clients, and its DNS settings, to the secondary. It copies once, when called: make changes through the primary, then ask the model to sync the Pi-holes, each time. The secondary keeps its own passwords, web server, DHCP and network settings. `gravitywell replicate` does the same from the command line, without a model, such as from cron.
 
 ### The environment
 
@@ -124,7 +124,7 @@ Every area:
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces, routes and gateway. |
 | `padd` | The Pi-hole's state in one call, as PADD shows it. |
 | `queries` | The query log, and values to filter it by. |
-| `replicate` | `replicate_to_secondary`, which makes the saved secondary a replica of the primary. See [Two Pi-holes](#two-pi-holes). |
+| `replicate` | `replicate_to_secondary`, which copies the primary's rules, lists and DNS settings to the saved secondary. See [Two Pi-holes](#two-pi-holes). |
 | `search` | The rules and list entries that match a domain. |
 | `sessions` | The sessions logged in to the API. |
 | `stats` | Totals and top lists, over the last 24 hours or a time range. |
@@ -140,7 +140,7 @@ The [API reference](reference.md) lists each area's tools.
 | `--env-file FILE` | | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
 | `--access read\|write\|destructive` | `read` | What the tools may do: see [Access levels](#access-levels). |
 | `--areas LIST` | every area | The [areas](#areas) to serve, comma-separated. |
-| `--http [[HOST]:PORT]` | stdio | Serves [over HTTP](#http-transport) at an address, rather than over stdio: `127.0.0.1:8000` without one, or `:PORT` on `127.0.0.1`. |
+| `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#http-transport), rather than over stdio, at `127.0.0.1:8000`, or the host or port given in its place. |
 
 `python -m gravitywell mcp` runs the same command.
 
@@ -152,7 +152,17 @@ The [API reference](reference.md) lists each area's tools.
 gravitywell mcp --http
 ```
 
-`--http :9000` serves on another port, and `--http HOST:PORT` at another address, such as `[::1]:9000` for IPv6. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
+Give it a host, a port or both, and it fills in the part left out from `127.0.0.1:8000`:
+
+| `--http …` | Serves at |
+|---|---|
+| (nothing) | `127.0.0.1:8000` |
+| `9000` or `:9000` | `127.0.0.1:9000` |
+| `localhost` | `localhost:8000` |
+| `0.0.0.0:9000` | every address, on port `9000` |
+| `[::1]` or `[::1]:9000` | IPv6: `::1`, on port `8000` or `9000` |
+
+An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
 
 ## How it behaves
 
