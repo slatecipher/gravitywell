@@ -124,6 +124,15 @@ def load_configs() -> PiHoleConfigs:
 
 
 def _pi_hole(directory: Path, config_file: Path, config: dict[str, Any], pihole: PiHoleName) -> PiHoleConfig:
+    """Build one saved Pi-hole's config from its section of `config.toml`.
+
+    It checks the section's `url` and `verify`, reads the password from the
+    Pi-hole's `.env` file in `directory`, the folder `config_file` is in, and
+    loads a CA file `verify` names, relative to that folder. `config_file` is
+    only for error messages: `config` is the file, already parsed. It raises
+    `ValueError` for a missing section or a wrong value, and `OSError`, such as
+    `FileNotFoundError`, for a `.env` or CA file it can't read.
+    """
     section: object = config.get(pihole)
     if not isinstance(section, dict):
         raise ValueError(f"{config_file} has no [{pihole}] Pi-hole.")
