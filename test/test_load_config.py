@@ -183,6 +183,21 @@ def test_load_configs_has_no_secondary_without_a_section(write_config: WriteConf
     assert load_configs().secondary is None
 
 
+@pytest.mark.parametrize(
+    ("config", "urls"),
+    [
+        pytest.param(PRIMARY + SECONDARY, ["http://primary.lan", "https://secondary.lan"], id="both"),
+        pytest.param(PRIMARY, ["http://primary.lan"], id="no secondary"),
+    ],
+)
+def test_iterating_over_the_configs_yields_each_saved_pi_hole(
+    write_config: WriteConfig, config: str, urls: list[str]
+) -> None:
+    write_config(config, primary="primary-password", secondary="secondary-password")
+
+    assert [pi_hole.url for pi_hole in load_configs()] == urls
+
+
 def test_load_configs_needs_a_primary(write_config: WriteConfig) -> None:
     write_config(SECONDARY, secondary="secondary-password")
 

@@ -47,6 +47,8 @@ class PiHoleConfig(_PiHole):
 class PiHoleConfigs:
     """The saved Pi-holes, ready to connect to.
 
+    Iterating over it yields the primary, then the secondary if one is saved.
+
     Attributes:
         primary: The primary Pi-hole.
         secondary: The secondary Pi-hole, or `None` if none is saved.
@@ -54,6 +56,12 @@ class PiHoleConfigs:
 
     primary: PiHoleConfig
     secondary: PiHoleConfig | None
+
+    def __iter__(self) -> Iterator[PiHoleConfig]:
+        """Yield the primary, then the secondary if one is saved."""
+        yield self.primary
+        if self.secondary is not None:
+            yield self.secondary
 
 
 @dataclass(frozen=True)
