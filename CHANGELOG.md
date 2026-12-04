@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `gravitywell.config.load_pi_holes()`, which loads every saved Pi-hole at once, as a `PiHolesConfig` with a `primary` and a `secondary`, each a `PiHoleConfig`. The `secondary` is `None` when `config.toml` has no `[secondary]` section, and one with a wrong value raises, as `load_config("secondary")` would. It reads the same files as `load_config()`, which doesn't change. See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
 - `gravitywell.replicate()` and `areplicate()`, which make a secondary Pi-hole a replica of the primary. They restore the primary's groups, lists, domain rules and clients onto the secondary from a Teleporter backup that stays in memory, wait for the secondary's FTL to restart, update its gravity (`update_gravity=False` skips it), and copy the `dns`, `resolver` and `database` settings that differ, such as local DNS records and upstreams. The secondary keeps its passwords, web server, DHCP and NTP settings, the settings of its own machine (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and `dns.hostRecord`), and those an environment variable sets. They return a `ReplicationReport` of the tables restored, the settings changed and skipped, and the gravity update. See [Replicas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#replicas).
 
 ## [0.4.0] - 2026-12-03
