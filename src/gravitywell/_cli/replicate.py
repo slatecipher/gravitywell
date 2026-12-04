@@ -5,7 +5,7 @@ from httpx2 import HTTPStatusError, RequestError
 
 from gravitywell import replicate
 from gravitywell._cli.shared import load_saved, pi_hole, reason
-from gravitywell.config import load_pi_holes
+from gravitywell.config import load_configs
 from gravitywell.models import ReplicationReport
 
 # How FTL names a gravity table it restored, before the table's name.
@@ -32,7 +32,7 @@ def replicate_command(update_gravity: bool) -> None:
     never changes the primary. With application passwords, both Pi-holes need
     webserver.api.app_sudo on.
     """
-    pi_holes = load_saved(load_pi_holes)
+    pi_holes = load_saved(load_configs)
     if pi_holes.secondary is None:
         raise click.ClickException("No secondary Pi-hole is saved: add one with `gravitywell setup`.")
     primary, secondary = pi_holes.primary, pi_holes.secondary

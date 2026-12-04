@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from gravitywell.config import PiHoleConfig, PiHolesConfig, load_config, load_pi_holes
+from gravitywell.config import PiHoleConfig, PiHolesConfig, load_config, load_configs
 
 # A self-signed CA made for these tests, whose key was thrown away:
 #
@@ -168,26 +168,26 @@ def test_load_config_refuses_a_wrong_value(
     assert str(config_dir) in str(error.value)
 
 
-def test_load_pi_holes_loads_both(write_config: WriteConfig) -> None:
+def test_load_configs_loads_both(write_config: WriteConfig) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
-    assert load_pi_holes() == PiHolesConfig(
+    assert load_configs() == PiHolesConfig(
         PiHoleConfig("http://primary.lan", "primary-password", True),
         PiHoleConfig("https://secondary.lan", "secondary-password", False),
     )
 
 
-def test_load_pi_holes_has_no_secondary_without_a_section(write_config: WriteConfig) -> None:
+def test_load_configs_has_no_secondary_without_a_section(write_config: WriteConfig) -> None:
     write_config(PRIMARY, primary="primary-password")
 
-    assert load_pi_holes().secondary is None
+    assert load_configs().secondary is None
 
 
-def test_load_pi_holes_needs_a_primary(write_config: WriteConfig) -> None:
+def test_load_configs_needs_a_primary(write_config: WriteConfig) -> None:
     write_config(SECONDARY, secondary="secondary-password")
 
     with pytest.raises(ValueError, match=r"has no \[primary\] Pi-hole"):
-        load_pi_holes()
+        load_configs()
 
 
 @pytest.mark.parametrize(
@@ -197,10 +197,10 @@ def test_load_pi_holes_needs_a_primary(write_config: WriteConfig) -> None:
         pytest.param(PRIMARY + SECONDARY, FileNotFoundError, id="no password file"),
     ],
 )
-def test_load_pi_holes_refuses_a_broken_secondary(
+def test_load_configs_refuses_a_broken_secondary(
     write_config: WriteConfig, config: str, error: type[Exception]
 ) -> None:
     write_config(config, primary="primary-password")
 
     with pytest.raises(error):
-        load_pi_holes()
+        load_configs()

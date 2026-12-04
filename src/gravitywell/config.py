@@ -27,10 +27,10 @@ Example:
     with PiHole(config.url, auth=auth, verify=config.verify) as api:
         print(api.dns.blocking().blocking)
 
-`load_pi_holes()` loads both at once, as a `PiHolesConfig`, whose `secondary`
+`load_configs()` loads both at once, as a `PiHolesConfig`, whose `secondary`
 is `None` when none is saved.
 """
 
-from gravitywell._config import PiHoleConfig, PiHoleName, PiHolesConfig, load_config, load_pi_holes
+from gravitywell._config import PiHoleConfig, PiHoleName, PiHolesConfig, load_config, load_configs
 
-__all__ = ["PiHoleConfig", "PiHoleName", "PiHolesConfig", "load_config", "load_pi_holes"]
+__all__ = ["PiHoleConfig", "PiHoleName", "PiHolesConfig", "load_config", "load_configs"]

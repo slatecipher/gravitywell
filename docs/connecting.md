@@ -192,14 +192,14 @@ with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) 
 
 `load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#a-saved-pi-hole) serves them too, with `--pihole`.
 
-To load both at once, use `load_pi_holes()`, which returns a `PiHolesConfig` of a `primary` and a `secondary`, each a `PiHoleConfig`:
+To load both at once, use `load_configs()`, which returns a `PiHolesConfig` of a `primary` and a `secondary`, each a `PiHoleConfig`:
 
 <!-- docs_src/connecting/saved_all.py -->
 ```python
 from gravitywell import PiHole, PiHoleAuth
-from gravitywell.config import load_pi_holes
+from gravitywell.config import load_configs
 
-pi_holes = load_pi_holes()
+pi_holes = load_configs()
 # The secondary is None when none is saved.
 for config in filter(None, (pi_holes.primary, pi_holes.secondary)):
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:

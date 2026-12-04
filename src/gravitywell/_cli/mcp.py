@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._cli.shared import async_pi_hole, load_saved
 from gravitywell._config import is_valid_url, ssl_context
-from gravitywell.config import load_config, load_pi_holes
+from gravitywell.config import load_config, load_configs
 
 # The values of `gravitywell.mcp.Access`, which this module can't import until
 # it runs. Click 8.1 can't make choices of an enum's.
@@ -128,7 +128,7 @@ def _clients(
         return _from_environment(), None
     if pihole == "secondary":
         return async_pi_hole(load_saved(lambda: load_config("secondary"), _NOTHING_SAVED)), None
-    pi_holes = load_saved(load_pi_holes, _NOTHING_SAVED)
+    pi_holes = load_saved(load_configs, _NOTHING_SAVED)
     secondary = None if pi_holes.secondary is None else async_pi_hole(pi_holes.secondary)
     return async_pi_hole(pi_holes.primary), secondary
 

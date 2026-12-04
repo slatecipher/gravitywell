@@ -92,7 +92,7 @@ def load_config(pihole: PiHoleName = "primary") -> PiHoleConfig:
     return _pi_hole(directory, config_file, _load_config(config_file), pihole)
 
 
-def load_pi_holes() -> PiHolesConfig:
+def load_configs() -> PiHolesConfig:
     """Load every saved Pi-hole: the primary, and the secondary if there is one.
 
     It reads the same files as `load_config()`, and checks them the same way,
