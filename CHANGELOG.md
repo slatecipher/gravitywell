@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - `gravitywell.config.load_configs()`, which loads every saved Pi-hole at once, as a `PiHoleConfigs` with a `primary` and a `secondary`, each a `PiHoleConfig`. Iterating over it yields each saved Pi-hole. The `secondary` is `None` when `config.toml` has no `[secondary]` section, and one with a wrong value raises, as `load_config("secondary")` would. It reads the same files as `load_config()`, which doesn't change. See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
@@ -87,7 +89,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.clients`, the clients the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and the groups they're in: `list()`, `get()`, `add()` (one or several, reporting which were saved), `update()`, `delete()`, `batch.delete()`, and `suggestions()` for devices seen but not configured yet (`/api/clients`).
 - `gravitywell.PIHOLE_VERSIONS`, the Pi-hole release gravitywell was modeled on and tested against: core v6.6, web v6.6.1 and FTL v6.9, keyed by component as `api.info.version()` names them.
 
-[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/slatecipher/gravitywell/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/slatecipher/gravitywell/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/slatecipher/gravitywell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slatecipher/gravitywell/compare/v0.1.1...v0.2.0
