@@ -44,13 +44,12 @@ Issues = "https://github.com/slatecipher/gravitywell/issues"
 Changelog = "https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md"
 
 [project.optional-dependencies]
-# `gravitywell.mcp` and the `gravitywell-mcp` command: an MCP server for the
-# AI tools, on FastMCP.
+# `gravitywell.mcp` and `gravitywell mcp`: an MCP server for the AI tools, on
+# FastMCP.
 mcp = ["clientx[fastmcp]>=0.8.0"]
 
 [project.scripts]
 gravitywell = "gravitywell._cli:cli"
-gravitywell-mcp = "gravitywell.mcp:main"
 
 [build-system]
 requires = ["uv_build>=0.12.3,<0.14.0"]

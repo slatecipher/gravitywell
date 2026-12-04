@@ -64,6 +64,7 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
   - Write section headers exactly as `Args:`, `Returns:`, `Yields:`, `Raises:` and `Attributes:`. Indent their content 4 spaces, with a hanging indent for wrapped lines.
   - Leave out `Returns:` for a function that returns `None`.
   - Mark code with single backticks, as in `` `name` ``. It's Markdown, which a model reads as meant; reStructuredText's double backticks reach it raw.
+  - A private helper that checks something names its exception in the summary, such as `` """Raise `ArgumentError` if the group is the Default group.""" ``, rather than in a `Raises:` section.
 
 ## Pull requests
 

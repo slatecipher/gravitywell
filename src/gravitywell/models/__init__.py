@@ -144,6 +144,7 @@ from gravitywell.models._queries import (
     QuerySuggestionsResponse,
     ReplyType,
 )
+from gravitywell.models._replication import ReplicationReport
 from gravitywell.models._search import (
     ListMatch,
     ListMatchCounts,
@@ -355,6 +356,8 @@ __all__ = [
     "Upstream",
     "UpstreamStatistics",
     "UpstreamsResponse",
+    # gravitywell.models._replication
+    "ReplicationReport",
     # gravitywell.models._teleporter
     "GravityTables",
     "RestoreParts",

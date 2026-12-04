@@ -26,8 +26,11 @@ Example:
     auth = PiHoleAuth(config.password)
     with PiHole(config.url, auth=auth, verify=config.verify) as api:
         print(api.dns.blocking().blocking)
+
+`load_configs()` loads both at once, as a `PiHoleConfigs`, whose `secondary`
+is `None` when none is saved.
 """
 
-from gravitywell._config import PiHoleConfig, PiHoleName, load_config
+from gravitywell._config import PiHoleConfig, PiHoleConfigs, PiHoleName, load_config, load_configs
 
-__all__ = ["PiHoleConfig", "PiHoleName", "load_config"]
+__all__ = ["PiHoleConfig", "PiHoleName", "PiHoleConfigs", "load_config", "load_configs"]

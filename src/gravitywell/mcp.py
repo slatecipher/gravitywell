@@ -1,37 +1,65 @@
 """An MCP server for gravitywell's AI tools, built on FastMCP.
 
-Run it as `gravitywell-mcp`, or `python -m gravitywell.mcp`, with a saved
-Pi-hole that `--pihole` names, or with the Pi-hole's URL and an application
-password in the environment, or in a `.env` file that `--env-file` names:
+`gravitywell mcp` runs it for the saved Pi-holes, and `create_server` builds
+the same server from a client of your own:
 
-    gravitywell-mcp --pihole primary
-    PIHOLE_URL=http://pi.hole PIHOLE_PASSWORD=... gravitywell-mcp --areas stats
-    gravitywell-mcp --env-file pihole.env
+    import os
 
-It registers the read-only tools by default. `--allow-writes` adds the tools
-that change something without deleting or overwriting anything, such as adding
-a rule, and `--allow-destructive` adds the rest. `create_server` builds the
-same server from a client of your own. It needs the `mcp` extra:
+    from gravitywell import AsyncPiHole, PiHoleAuth
+    from gravitywell.mcp import Access, create_server
+
+    auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+    api = AsyncPiHole("http://pi.hole", auth=auth)
+    create_server(api, areas=["insights", "stats"], access=Access.WRITE).run()
+
+It registers the read-only tools by default. `Access.WRITE` adds the tools that
+change something without deleting or overwriting anything, such as adding a
+rule, and `Access.DESTRUCTIVE` adds the rest, and `replicate_to_secondary` when
+given a secondary. It needs the `mcp` extra:
 `pip install "gravitywell[mcp]"`.
 """
 
-import ipaddress
-import os
-import ssl
 from collections.abc import AsyncGenerator, Collection
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
+from enum import StrEnum
+from typing import Annotated
 
-import click
-from click.core import ParameterSource
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import Tool, list_tools
-from dotenv import load_dotenv
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.tools import Tool as FastMCPTool
+from httpx2 import HTTPStatusError, RequestError
+from mcp_types import ToolAnnotations
+from pydantic import Field
 
-from gravitywell import AsyncPiHole, PiHoleAuth, __version__
-from gravitywell.config import PiHoleName, load_config
+from gravitywell import AsyncPiHole, __version__, areplicate
+from gravitywell.models import ReplicationReport
 
-__all__ = ["create_server", "main"]
+__all__ = ["Access", "create_server"]
+
+
+class Access(StrEnum):
+    """What the tools may do, from the least allowed to the most.
+
+    Each level includes the ones before it. As a `StrEnum`, each is its value,
+    as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
+
+    Attributes:
+        READ: The read-only tools, which change nothing.
+        WRITE: Also those that change something without deleting or
+            overwriting anything, such as adding a domain rule.
+        DESTRUCTIVE: Every tool, including those that delete, flush,
+            overwrite or restart, and `replicate_to_secondary`.
+    """
+
+    READ = "read"
+    WRITE = "write"
+    DESTRUCTIVE = "destructive"
+
+
+# The area, and tag, of the tool that replicates the Pi-hole onto a secondary.
+_REPLICATE = "replicate"
 
 _INSTRUCTIONS = """\
 These tools inspect and manage a Pi-hole, the network-wide DNS sinkhole that \
@@ -49,225 +77,151 @@ time range.
 default, and tools that change the Pi-hole only if the user allowed them.
 """
 
-_HTTP_WARNING = (
-    "gravitywell-mcp: warning: the HTTP transport has no authentication. Anyone who can reach {host}:{port} can use "
-    "the Pi-hole with this server's tools."
-)
+_REPLICATE_INSTRUCTIONS = """\
+- This Pi-hole is the primary of two. Make changes here, then call \
+`replicate_to_secondary` when the user asks to sync the Pi-holes, so devices \
+that use the secondary get the same answers.
+"""
+
+_REPLICATE_DESCRIPTION = """\
+Copy this Pi-hole's rules, lists and DNS settings to the secondary Pi-hole, once.
+
+Use it when the user asks to sync the Pi-holes, such as after changing this \
+Pi-hole's domain rules, lists, groups, clients or DNS settings. It copies them \
+as they are now: the secondary doesn't follow later changes, so call it again \
+after them. It replaces the secondary's groups, lists, domain rules and clients with this \
+Pi-hole's, and sets its `dns`, `resolver` and `database` settings, such as \
+local DNS records and upstreams, to this Pi-hole's. The secondary keeps its own \
+passwords, web server, DHCP and NTP settings, the interface, port, listening \
+mode and reply addresses of its DNS server, and settings an environment \
+variable sets there, which the result lists as skipped. It never changes this \
+Pi-hole. The secondary's DNS pauses for a few seconds while FTL restarts, and \
+the gravity update takes up to a few minutes. With application passwords, both \
+Pi-holes need `webserver.api.app_sudo` on, or it fails with an error (403).\
+"""
 
 
-def _allowed(tool: Tool, *, allow_writes: bool, allow_destructive: bool) -> bool:
+def _allowed(tool: Tool, access: Access) -> bool:
     if tool.read_only:
         return True
     if tool.destructive:
-        return allow_destructive
-    return allow_writes or allow_destructive
+        return access is Access.DESTRUCTIVE
+    return access in (Access.WRITE, Access.DESTRUCTIVE)
+
+
+def _chosen(area: str, areas: Collection[str] | None) -> bool:
+    """Whether `areas` includes `area`: every area does, without a choice."""
+    return areas is None or area in areas
+
+
+def _serves(tool: Tool, areas: Collection[str] | None, access: Access) -> bool:
+    """Whether the server serves a tool: in an area chosen, and allowed."""
+    return _chosen(tool.tags[0], areas) and _allowed(tool, access)
+
+
+def _serves_replicate(areas: Collection[str] | None, access: Access) -> bool:
+    """Whether the server serves `replicate_to_secondary`, given a secondary.
+
+    It's destructive, as it overwrites the secondary, and in its own area.
+    """
+    return access is Access.DESTRUCTIVE and _chosen(_REPLICATE, areas)
+
+
+def _replicate_tool(api: AsyncPiHole, secondary: AsyncPiHole) -> FastMCPTool:
+    """Build the tool that replicates `api` onto `secondary`.
+
+    A ClientX tool belongs to one client, so this one is FastMCP's own. Its
+    errors are written for the model, as ClientX's are, and never hold a URL.
+    """
+
+    def which(error: HTTPStatusError | RequestError) -> str:
+        return "secondary" if error.request.url.host == secondary.base_url.host else "primary"
+
+    async def replicate_to_secondary(
+        update_gravity: Annotated[
+            bool,
+            Field(
+                description="Whether to update the secondary's gravity afterwards, so lists it didn't have take "
+                "effect. Without it, they block nothing there until its next update."
+            ),
+        ] = True,
+    ) -> ReplicationReport:
+        try:
+            return await areplicate(api, secondary, update_gravity=update_gravity)
+        except HTTPStatusError as error:
+            status = error.response.status_code
+            if status == 403:
+                raise ToolError(
+                    f"The {which(error)} Pi-hole refused it (403). With application passwords, both Pi-holes need "
+                    "`webserver.api.app_sudo` on."
+                ) from error
+            raise ToolError(f"The {which(error)} Pi-hole answered with an error ({status}).") from error
+        except RequestError as error:
+            raise ToolError(f"Couldn't reach the {which(error)} Pi-hole ({type(error).__name__}).") from error
+        except TimeoutError as error:
+            raise ToolError(str(error)) from error
+
+    return FastMCPTool.from_function(
+        replicate_to_secondary,
+        description=_REPLICATE_DESCRIPTION,
+        tags={_REPLICATE},
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+        ),
+    )
 
 
 def create_server(
     api: AsyncPiHole,
     *,
+    secondary: AsyncPiHole | None = None,
     areas: Collection[str] | None = None,
-    allow_writes: bool = False,
-    allow_destructive: bool = False,
+    access: Access = Access.READ,
 ) -> FastMCP:
     """Build an MCP server with `api`'s AI tools.
 
-    It registers the read-only tools of the areas named, or of every area.
-    `allow_writes` adds the tools that change something without deleting or
-    overwriting anything, and `allow_destructive` adds every tool. The server
-    closes `api`, logging out of its session, when it stops.
+    It registers the tools of the areas named, or of every area, that `access`
+    allows. With a `secondary` and `Access.DESTRUCTIVE`, it also registers
+    `replicate_to_secondary`, in the `replicate` area, which copies `api`'s
+    rules, lists and DNS settings to the secondary when called. The server
+    closes the clients, logging out, when it stops.
 
     Args:
-        api: The client the tools call the Pi-hole through.
+        api: The client the tools call the Pi-hole through: the primary, when
+            there's a secondary.
+        secondary: A client for a secondary Pi-hole to replicate `api` onto.
         areas: API areas, such as `stats` and `queries`: the first part of a
             tool's name, and its tag. Every area by default.
-        allow_writes: Whether to add the tools that write without deleting or
-            overwriting, such as adding a domain rule.
-        allow_destructive: Whether to add every tool, including those that
-            delete, flush, overwrite or restart.
+        access: What the tools may do: the read-only tools by default. Its
+            value, such as `"write"`, works too.
 
     Raises:
-        ValueError: If an area isn't one of gravitywell's.
+        ValueError: If an area isn't one of gravitywell's, or `access` isn't
+            an access level.
     """
+    try:
+        access = Access(access)
+    except ValueError:
+        levels = ", ".join(level.value for level in Access)
+        raise ValueError(f"Unknown access level: {access}. The levels are {levels}.") from None
     tools = list_tools(api)
-    known = sorted({tool.tags[0] for tool in tools})
+    known = sorted({tool.tags[0] for tool in tools} | {_REPLICATE})
     unknown = sorted(set(areas or ()) - set(known))
     if unknown:
         raise ValueError(f"Unknown areas: {', '.join(unknown)}. The areas are {', '.join(known)}.")
-    chosen = [
-        tool
-        for tool in tools
-        if (areas is None or tool.tags[0] in areas)
-        and _allowed(tool, allow_writes=allow_writes, allow_destructive=allow_destructive)
-    ]
+    served = [fastmcp_tool(tool) for tool in tools if _serves(tool, areas, access)]
+    instructions = _INSTRUCTIONS
+    if secondary is not None and _serves_replicate(areas, access):
+        served.append(_replicate_tool(api, secondary))
+        instructions += _REPLICATE_INSTRUCTIONS
+    clients = [api] if secondary is None else [api, secondary]
 
     @asynccontextmanager
-    async def close_client(server: FastMCP) -> AsyncGenerator[None]:
-        try:
+    async def close_clients(server: FastMCP) -> AsyncGenerator[None]:
+        # Each closes, logging out, even if another fails to.
+        async with AsyncExitStack() as stack:
+            for client in clients:
+                stack.push_async_callback(client.aclose)
             yield
-        finally:
-            await api.aclose()
 
-    return FastMCP(
-        "gravitywell",
-        instructions=_INSTRUCTIONS,
-        version=__version__,
-        tools=[fastmcp_tool(tool) for tool in chosen],
-        lifespan=close_client,
-    )
-
-
-def _load_env_file(ctx: click.Context, param: click.Parameter, value: str | None) -> None:
-    """Load a `.env` file before the options that fall back to its variables.
-
-    Variables already in the environment win, and values are read as written,
-    without `${...}` expansion, so a password with a `$` in it stays intact.
-    """
-    if value is not None:
-        load_dotenv(value, override=False, interpolate=False)
-
-
-def _areas(ctx: click.Context, param: click.Parameter, value: str | None) -> list[str] | None:
-    if value is None:
-        return None
-    return [area.strip() for area in value.split(",") if area.strip()]
-
-
-def _verify(value: str) -> ssl.SSLContext | bool:
-    """Read `--verify`: `true`, `false`, or a CA file to check against."""
-    if value.lower() in ("", "1", "true", "yes"):
-        return True
-    if value.lower() in ("0", "false", "no"):
-        return False
-    return ssl.create_default_context(cafile=value)
-
-
-def _saved(ctx: click.Context, pihole: PiHoleName) -> tuple[str, str, ssl.SSLContext | bool]:
-    """Load a saved Pi-hole: its URL, password and certificate check.
-
-    It refuses `--url`, `--verify` and `--env-file` typed with `--pihole`, so
-    one Pi-hole's password never goes to another's URL. Their environment
-    variables don't count: they may be set for every command.
-    """
-    typed = [
-        f"--{name.replace('_', '-')}"
-        for name in ("url", "verify", "env_file")
-        if ctx.get_parameter_source(name) is ParameterSource.COMMANDLINE
-    ]
-    if typed:
-        raise click.UsageError(f"--pihole serves a saved Pi-hole: leave out {' and '.join(typed)}.")
-    try:
-        config = load_config(pihole)
-    except OSError as error:
-        raise click.ClickException(f"Can't read {error.filename}: {error.strerror}.") from error
-    except ValueError as error:
-        raise click.ClickException(str(error)) from error
-    return config.url, config.password, config.verify
-
-
-def _given(url: str | None, verify: str) -> tuple[str, str, ssl.SSLContext | bool]:
-    """Read the Pi-hole `--url`, `PIHOLE_PASSWORD` and `--verify` name."""
-    if url is None:
-        raise click.UsageError("Set --url or PIHOLE_URL to the Pi-hole's URL, or name a saved Pi-hole with --pihole.")
-    password = os.environ.get("PIHOLE_PASSWORD")
-    if password is None:
-        raise click.UsageError("Set PIHOLE_PASSWORD to an application password, or name a file with --env-file.")
-    try:
-        return url, password, _verify(verify)
-    except OSError as error:
-        raise click.BadParameter(str(error), param_hint="--verify") from error
-
-
-def _is_loopback(host: str) -> bool:
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return host == "localhost"
-
-
-@click.command(context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 100})
-@click.option(
-    "--pihole",
-    type=click.Choice(["primary", "secondary"]),
-    help="Serve a saved Pi-hole, from ~/.config/gravitywell, or $XDG_CONFIG_HOME/gravitywell, rather than "
-    "--url and PIHOLE_PASSWORD.",
-)
-@click.option(
-    "--env-file",
-    type=click.Path(exists=True, dir_okay=False),
-    callback=_load_env_file,
-    is_eager=True,
-    expose_value=False,
-    help="A .env file to read PIHOLE_URL, PIHOLE_PASSWORD and PIHOLE_VERIFY from. Variables already set win.",
-)
-@click.option("--url", envvar="PIHOLE_URL", show_envvar=True, help="The Pi-hole's URL, such as http://pi.hole.")
-@click.option(
-    "--verify",
-    envvar="PIHOLE_VERIFY",
-    show_envvar=True,
-    default="true",
-    show_default=True,
-    help="Whether to check the Pi-hole's TLS certificate: true, false, or a CA file to check it against.",
-)
-@click.option(
-    "--areas", callback=_areas, help="Comma-separated API areas to serve, such as stats,queries,dns. All by default."
-)
-@click.option(
-    "--allow-writes",
-    is_flag=True,
-    help="Add the tools that change something without deleting or overwriting, such as adding a rule.",
-)
-@click.option(
-    "--allow-destructive",
-    is_flag=True,
-    help="Add every tool, including those that delete, flush, overwrite or restart. Implies --allow-writes.",
-)
-@click.option(
-    "--transport",
-    type=click.Choice(["stdio", "http"]),
-    default="stdio",
-    show_default=True,
-    help="stdio for an app that launches the server, or http to serve it at an address.",
-)
-@click.option("--host", default="127.0.0.1", show_default=True, help="The HTTP transport's address.")
-@click.option(
-    "--port", type=click.IntRange(1, 65535), default=8000, show_default=True, help="The HTTP transport's port."
-)
-@click.pass_context
-def main(
-    ctx: click.Context,
-    pihole: PiHoleName | None,
-    url: str | None,
-    verify: str,
-    areas: list[str] | None,
-    allow_writes: bool,
-    allow_destructive: bool,
-    transport: str,
-    host: str,
-    port: int,
-) -> None:
-    """Serve gravitywell's AI tools for a Pi-hole over MCP.
-
-    It serves the saved Pi-hole --pihole names, or else the one --url names,
-    with PIHOLE_PASSWORD, an application password, in the environment or a file
-    --env-file names: the password is never an option, to keep it out of
-    process listings. It serves only read-only tools unless --allow-writes or
-    --allow-destructive allows more.
-    """
-    url, password, verified = _given(url, verify) if pihole is None else _saved(ctx, pihole)
-    api = AsyncPiHole(url, auth=PiHoleAuth(password), verify=verified)
-    try:
-        server = create_server(api, areas=areas, allow_writes=allow_writes, allow_destructive=allow_destructive)
-    except ValueError as error:
-        raise click.BadParameter(str(error), param_hint="--areas") from error
-
-    if transport == "stdio":
-        server.run(transport="stdio", show_banner=False)
-    else:
-        if not _is_loopback(host):
-            click.echo(_HTTP_WARNING.format(host=host, port=port), err=True)
-        server.run(transport="http", host=host, port=port, show_banner=False)
-
-
-if __name__ == "__main__":
-    main()
+    return FastMCP("gravitywell", instructions=instructions, version=__version__, tools=served, lifespan=close_clients)

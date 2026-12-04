@@ -16,14 +16,16 @@ from gravitywell.models import BaseResponse
 
 def test_package_exports() -> None:
     assert sorted(gravitywell.__all__) == sorted(
-        ["__version__", "AsyncPiHole", "PIHOLE_VERSIONS", "PiHole", "PiHoleAuth"]
+        ["__version__", "areplicate", "AsyncPiHole", "PIHOLE_VERSIONS", "PiHole", "PiHoleAuth", "replicate"]
     )
     for name in gravitywell.__all__:
         assert hasattr(gravitywell, name), name
 
 
 def test_config_exports() -> None:
-    assert sorted(gravitywell.config.__all__) == sorted(["load_config", "PiHoleConfig", "PiHoleName"])
+    assert sorted(gravitywell.config.__all__) == sorted(
+        ["load_config", "load_configs", "PiHoleConfig", "PiHoleName", "PiHoleConfigs"]
+    )
     for name in gravitywell.config.__all__:
         assert hasattr(gravitywell.config, name), name
 
@@ -152,6 +154,7 @@ def test_models_exports() -> None:
             "RecentBlockedResponse",
             "RemoteVersion",
             "ReplyType",
+            "ReplicationReport",
             "RestoreParts",
             "RestoreResponse",
             "ReverseServer",
@@ -206,7 +209,7 @@ def test_every_response_model_extends_base_response() -> None:
 def test_mcp_exports() -> None:
     import gravitywell.mcp
 
-    assert gravitywell.mcp.__all__ == ["create_server", "main"]
+    assert gravitywell.mcp.__all__ == ["Access", "create_server"]
 
 
 def test_version_is_the_installed_one() -> None:

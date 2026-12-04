@@ -16,6 +16,7 @@ from click.testing import CliRunner, Result
 from gravitywell import PiHole
 from gravitywell._cli import cli
 from gravitywell.config import PiHoleConfig, load_config
+from gravitywell.models import GravityUpdate, ReplicationReport
 
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
 PASSWORD = "app-password"
@@ -67,7 +68,7 @@ def reach(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], None]:
         def pi_hole(url: str, **kwargs: Any) -> PiHole:
             return PiHole(url, transport=httpx2.MockTransport(handler), **kwargs)
 
-        monkeypatch.setattr("gravitywell._cli.PiHole", pi_hole)
+        monkeypatch.setattr("gravitywell._cli.setup.PiHole", pi_hole)
 
     return use
 
@@ -244,6 +245,142 @@ def test_setup_removes_the_password_of_a_secondary_it_no_longer_saves(
     assert not (config_dir / "secondary.env").exists()
 
 
+REPORT = ReplicationReport(
+    tables=["etc/pihole/gravity.db->group", "etc/pihole/gravity.db->adlist"],
+    changed=["dns.upstreams"],
+    skipped=["dns.rateLimit.count"],
+    gravity=GravityUpdate(output="  [✓] Done.\n", succeeded=True),
+)
+
+
+@pytest.fixture
+def replicated(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, bool]]:
+    """Record each replication's URLs, and answer with a report."""
+    calls: list[tuple[str, str, bool]] = []
+    report = REPORT.model_copy()
+
+    def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool) -> ReplicationReport:
+        calls.append((str(primary.base_url), str(secondary.base_url), update_gravity))
+        return report.model_copy(update={"gravity": report.gravity if update_gravity else None})
+
+    monkeypatch.setattr("gravitywell._cli.replicate.replicate", replicate)
+    return calls
+
+
+def test_replicate_makes_the_saved_secondary_a_replica_of_the_primary(
+    write_config: WriteConfig, replicated: list[tuple[str, str, bool]]
+) -> None:
+    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
+
+    result = CliRunner().invoke(cli, ["replicate"])
+
+    assert result.exit_code == 0, result.output
+    assert replicated == [("http://primary.lan/api/", "http://secondary.lan/api/", True)]
+    assert result.output.splitlines() == [
+        "Replicating http://primary.lan onto http://secondary.lan...",
+        "Restored the gravity tables: group, adlist.",
+        "Changed 1 setting: dns.upstreams.",
+        "Left 1 setting that an environment variable sets on the secondary, or that it doesn't have: "
+        "dns.rateLimit.count.",
+        "Updated the secondary's gravity.",
+    ]
+
+
+def test_replicate_can_leave_gravity_alone(write_config: WriteConfig, replicated: list[tuple[str, str, bool]]) -> None:
+    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
+
+    result = CliRunner().invoke(cli, ["replicate", "--no-gravity"])
+
+    assert result.exit_code == 0, result.output
+    assert [update_gravity for *_, update_gravity in replicated] == [False]
+    assert "gravity" not in result.output.splitlines()[-1]
+
+
+def test_replicate_says_when_no_setting_changed(write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
+    same = REPORT.model_copy(update={"changed": [], "skipped": []})
+    monkeypatch.setattr("gravitywell._cli.replicate.replicate", lambda *_, **__: same)
+
+    result = CliRunner().invoke(cli, ["replicate"])
+
+    assert "Changed no settings: they were the same." in result.output.splitlines()
+
+
+def test_replicate_fails_when_the_gravity_update_does(
+    write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
+    failed = REPORT.model_copy(update={"gravity": GravityUpdate(output="  [✗] Gravity failed\n", succeeded=False)})
+    monkeypatch.setattr("gravitywell._cli.replicate.replicate", lambda *_, **__: failed)
+
+    result = CliRunner().invoke(cli, ["replicate"])
+
+    assert result.exit_code == 1
+    assert "[✗] Gravity failed" in result.output
+    assert "The secondary's gravity update failed" in result.output
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        pytest.param(None, "No Pi-hole is saved: save one with `gravitywell setup`.", id="nothing saved"),
+        pytest.param(PRIMARY, "No secondary Pi-hole is saved: add one with `gravitywell setup`.", id="no secondary"),
+        pytest.param(PRIMARY + SECONDARY, "Can't read ", id="a password file missing"),
+    ],
+)
+def test_replicate_needs_both_pi_holes_saved(
+    config: str | None, message: str, write_config: WriteConfig, replicated: list[tuple[str, str, bool]]
+) -> None:
+    if config is not None:
+        write_config(config, primary=PASSWORD)
+
+    result = CliRunner().invoke(cli, ["replicate"])
+
+    assert (result.exit_code != 0, message in result.output, replicated) == (True, True, [])
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        pytest.param(
+            httpx2.HTTPStatusError(
+                "Forbidden",
+                request=httpx2.Request("POST", "http://secondary.lan/api/teleporter"),
+                response=httpx2.Response(403, json={"error": {"message": "Forbidden"}}),
+            ),
+            "http://secondary.lan/ answered 403 (Forbidden). With application passwords, both Pi-holes need "
+            "webserver.api.app_sudo on.",
+            id="refused",
+        ),
+        pytest.param(
+            httpx2.ConnectError(
+                "Connection refused", request=httpx2.Request("GET", "http://primary.lan/api/teleporter")
+            ),
+            "Couldn't reach http://primary.lan/: Connection refused.",
+            id="unreachable",
+        ),
+        pytest.param(
+            TimeoutError("The secondary didn't restart within 60 seconds of the restore."),
+            "The secondary didn't restart within 60 seconds of the restore.",
+            id="no restart",
+        ),
+    ],
+)
+def test_replicate_says_what_went_wrong(
+    error: Exception, message: str, write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
+
+    def replicate(*_: object, **__: object) -> ReplicationReport:
+        raise error
+
+    monkeypatch.setattr("gravitywell._cli.replicate.replicate", replicate)
+
+    result = CliRunner().invoke(cli, ["replicate"])
+
+    assert (result.exit_code, message in result.output) == (1, True)
+
+
 def test_the_gravitywell_script_runs_the_command() -> None:
     [script] = [script for script in entry_points(group="console_scripts") if script.name == "gravitywell"]
 
@@ -260,7 +397,7 @@ def test_python_dash_m_gravitywell_runs_the_command(
         runpy.run_module("gravitywell", run_name="__main__")
 
     assert exit_info.value.code == 0
-    assert "setup" in capsys.readouterr().out
+    assert {"setup", "replicate", "mcp"} <= set(capsys.readouterr().out.split())
 
 
 @pytest.mark.parametrize(

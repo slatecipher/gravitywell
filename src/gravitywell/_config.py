@@ -44,6 +44,27 @@ class PiHoleConfig(_PiHole):
 
 
 @dataclass(frozen=True)
+class PiHoleConfigs:
+    """The saved Pi-holes, ready to connect to.
+
+    Iterating over it yields the primary, then the secondary if one is saved.
+
+    Attributes:
+        primary: The primary Pi-hole.
+        secondary: The secondary Pi-hole, or `None` if none is saved.
+    """
+
+    primary: PiHoleConfig
+    secondary: PiHoleConfig | None
+
+    def __iter__(self) -> Iterator[PiHoleConfig]:
+        """Yield the primary, then the secondary if one is saved."""
+        yield self.primary
+        if self.secondary is not None:
+            yield self.secondary
+
+
+@dataclass(frozen=True)
 class SavedPiHole(_PiHole):
     """A Pi-hole to save: its URL, password and certificate check.
 
@@ -76,8 +97,42 @@ def load_config(pihole: PiHoleName = "primary") -> PiHoleConfig:
     """
     directory = default_dir()
     config_file = directory / CONFIG_FILE
-    config = _load_config(config_file)
+    return _pi_hole(directory, config_file, _load_config(config_file), pihole)
 
+
+def load_configs() -> PiHoleConfigs:
+    """Load every saved Pi-hole: the primary, and the secondary if there is one.
+
+    It reads the same files as `load_config()`, and checks them the same way,
+    reading `config.toml` once. The secondary is `None` only when
+    `config.toml` has no `[secondary]` section: one with a wrong value raises,
+    rather than being skipped.
+
+    Raises:
+        FileNotFoundError: If `config.toml`, a Pi-hole's `.env` file or its CA
+            file is missing.
+        ValueError: If `config.toml` isn't valid TOML, has no `[primary]`
+            section, or has a wrong value, a `.env` file doesn't set
+            `PIHOLE_PASSWORD`, or a CA file holds no certificate.
+    """
+    directory = default_dir()
+    config_file = directory / CONFIG_FILE
+    config = _load_config(config_file)
+    primary = _pi_hole(directory, config_file, config, "primary")
+    secondary = _pi_hole(directory, config_file, config, "secondary") if "secondary" in config else None
+    return PiHoleConfigs(primary, secondary)
+
+
+def _pi_hole(directory: Path, config_file: Path, config: dict[str, Any], pihole: PiHoleName) -> PiHoleConfig:
+    """Build one saved Pi-hole's config from its section of `config.toml`.
+
+    It checks the section's `url` and `verify`, reads the password from the
+    Pi-hole's `.env` file in `directory`, the folder `config_file` is in, and
+    loads a CA file `verify` names, relative to that folder. `config_file` is
+    only for error messages: `config` is the file, already parsed. It raises
+    `ValueError` for a missing section or a wrong value, and `OSError`, such as
+    `FileNotFoundError`, for a `.env` or CA file it can't read.
+    """
     section: object = config.get(pihole)
     if not isinstance(section, dict):
         raise ValueError(f"{config_file} has no [{pihole}] Pi-hole.")

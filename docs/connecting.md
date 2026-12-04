@@ -120,7 +120,51 @@ with (
 # Leaving the block logged out of both.
 ```
 
-gravitywell doesn't keep Pi-holes in step: to change both, make the change through each client. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each, such as with `--pihole primary` and `--pihole secondary`.
+To change both, make the change through each client, or make the change on the primary and [replicate](#replicas) it. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each, such as with `--pihole primary` and `--pihole secondary`.
+
+### Replicas
+
+`replicate()` copies the primary Pi-hole's rules, lists and settings to the secondary, so devices get the same answers from either: `areplicate()` for `AsyncPiHole` clients. It copies once, as they are when it runs. The secondary doesn't follow later changes, so run it again after them, such as with `gravitywell replicate` from cron.
+
+<!-- docs_src/connecting/replicate.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth, replicate
+from gravitywell.config import load_config
+
+primary_config = load_config("primary")
+secondary_config = load_config("secondary")
+
+with (
+    PiHole(
+        primary_config.url, auth=PiHoleAuth(primary_config.password), verify=primary_config.verify
+    ) as primary,
+    PiHole(
+        secondary_config.url,
+        auth=PiHoleAuth(secondary_config.password),
+        verify=secondary_config.verify,
+    ) as secondary,
+):
+    report = replicate(primary, secondary)
+
+print("Restored:", ", ".join(report.tables))
+print("Changed:", ", ".join(report.changed) or "nothing")
+print("Skipped:", ", ".join(report.skipped) or "nothing")
+```
+
+It copies:
+
+- **The gravity tables:** the groups, lists, domain rules and clients, which replace the secondary's own. It restores them from a Teleporter backup of the primary that stays in memory.
+- **The `dns`, `resolver` and `database` settings:** local DNS and CNAME records, upstreams, conditional forwarding, DNSSEC, rate limits, blocking mode and the rest. It sends only the settings that differ, in one change.
+
+The secondary keeps its own passwords and web server settings, which a Teleporter restore of the settings would overwrite, and its DHCP, NTP and other settings. It also keeps the settings that describe its own machine: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` (the addresses it answers with) and `dns.hostRecord`. A setting an environment variable sets on the secondary, such as an `FTLCONF_` variable in Docker, can't be changed through the API, so `replicate()` leaves it too, and lists it in the report's `skipped`.
+
+What to expect:
+
+- It never changes the primary. It reads both Pi-holes before it changes the secondary, so a failed read leaves the secondary as it was.
+- The restore restarts the secondary's FTL, which `replicate()` waits for: its DNS pauses for a few seconds. A settings change that restarts FTL pauses it again.
+- It then updates the secondary's gravity, so the lists' domains take effect, which takes seconds to minutes. Pass `update_gravity=False` to skip it: a list the secondary didn't have then blocks nothing until its next update.
+- With [application passwords](#passwords), both Pi-holes need `webserver.api.app_sudo` on: the backup and the restore answer `403` without it. See [Settings that need `app_sudo`](#settings-that-need-app_sudo).
+- A failure after the restore, such as a refused setting, leaves the secondary's gravity tables replaced: run it again once fixed.
 
 ## Saved Pi-holes
 
@@ -146,7 +190,22 @@ with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) 
     print(api.dns.blocking().blocking)
 ```
 
-`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#a-saved-pi-hole) serves them too, with `--pihole`.
+`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#saved-pi-holes) serves them too, with `--pihole`.
+
+To load both at once, use `load_configs()`, which returns a `PiHoleConfigs` of a `primary` and a `secondary`, each a `PiHoleConfig`, with `secondary` `None` when none is saved. Iterate over it for each saved Pi-hole:
+
+<!-- docs_src/connecting/saved_all.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_configs
+
+# The primary, then the secondary if one is saved.
+for config in load_configs():
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        print(config.url, api.dns.blocking().blocking)
+```
+
+Its `secondary` is `None` when `config.toml` has no `[secondary]` section. A `[secondary]` with a wrong value raises, as `load_config("secondary")` would, rather than being skipped.
 
 setup saves the files in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path, and makes the folder and the files readable only by you. Run it again to change them: it asks before replacing them, and removes `secondary.env` when there's no secondary anymore. To write the files by hand instead:
 
@@ -196,7 +255,7 @@ Python 3.13 and later check certificates more strictly, and refuse the certifica
 - Give the Pi-hole a certificate of your own, from a certificate authority that has the extension, as Pi-hole's TLS documentation explains.
 - Or relax that check for this context only, with `context.verify_flags &= ~ssl.VERIFY_X509_STRICT` after creating it. The client still checks that the certificate comes from the Pi-hole's certificate authority and names the host it connects to.
 
-gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `--verify`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
+gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `PIHOLE_VERIFY`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
 
 `verify=False` skips the check. Use it only on a network you trust: the connection is still encrypted, but anyone who can intercept it could pose as the Pi-hole and read the password.
 

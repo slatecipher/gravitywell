@@ -1,4 +1,4 @@
-import runpy
+import builtins
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -9,11 +9,16 @@ import pytest
 from click.testing import CliRunner
 from clientx.tools import list_tools
 from fastmcp import Client, FastMCP
+from fastmcp.exceptions import ToolError
 
+import gravitywell._cli.mcp
 from gravitywell import AsyncPiHole, PiHoleAuth
-from gravitywell.mcp import create_server, main
+from gravitywell._cli import cli
+from gravitywell.mcp import Access, create_server
+from gravitywell.models import GravityUpdate, ReplicationReport
 
 BASE_URL = "http://pi.hole"
+SECONDARY_URL = "http://secondary.lan"
 PASSWORD = "app-password"
 # conftest.py's `serve` fixture.
 type Serve = Callable[[object], httpx2.MockTransport]
@@ -22,12 +27,23 @@ PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "https://secondary.lan"\nverify = false\n'
 # conftest.py's `write_config` fixture.
 type WriteConfig = Callable[..., None]
+REPORT = ReplicationReport(
+    tables=["etc/pihole/gravity.db->group"],
+    changed=["dns.upstreams"],
+    skipped=[],
+    gravity=GravityUpdate(output="  [✓] Done.\n", succeeded=True),
+)
+
+
+def pi_hole(url: str = BASE_URL, transport: httpx2.MockTransport | None = None) -> AsyncPiHole:
+    return AsyncPiHole(url, auth=PiHoleAuth(PASSWORD), transport=transport)
 
 
 def tool_names(**options: Any) -> set[str]:
-    api = AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD))
     return {
-        tool.name for tool in list_tools(api) if all(getattr(tool, hint) == value for hint, value in options.items())
+        tool.name
+        for tool in list_tools(pi_hole())
+        if all(getattr(tool, hint) == value for hint, value in options.items())
     }
 
 
@@ -42,20 +58,17 @@ async def served(server: FastMCP) -> dict[str, tuple[bool | None, bool | None]]:
 
 
 @pytest.mark.anyio
-async def test_the_server_registers_only_read_only_tools_by_default(serve: Serve) -> None:
-    tools = await served(create_server(AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({}))))
+async def test_the_server_registers_only_read_only_tools_by_default() -> None:
+    tools = await served(create_server(pi_hole()))
 
     assert set(tools) == tool_names(read_only=True)
     assert set(tools.values()) == {(True, False)}
 
 
 @pytest.mark.anyio
-async def test_allowing_writes_adds_those_that_destroy_nothing_and_allowing_destructive_adds_the_rest(
-    serve: Serve,
-) -> None:
-    api = AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({}))
-    writes = await served(create_server(api, allow_writes=True))
-    every = await served(create_server(api, allow_destructive=True))
+async def test_write_access_adds_the_tools_that_destroy_nothing_and_destructive_access_adds_the_rest() -> None:
+    writes = await served(create_server(pi_hole(), access=Access.WRITE))
+    every = await served(create_server(pi_hole(), access=Access.DESTRUCTIVE))
 
     assert set(writes) == tool_names(destructive=False)
     assert set(every) == tool_names()
@@ -64,9 +77,20 @@ async def test_allowing_writes_adds_those_that_destroy_nothing_and_allowing_dest
 
 
 @pytest.mark.anyio
-async def test_areas_keep_only_their_tools(serve: Serve) -> None:
-    api = AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({}))
-    tools = await served(create_server(api, areas=["dns", "padd"], allow_destructive=True))
+async def test_an_access_level_s_value_works_as_the_level() -> None:
+    assert await served(create_server(pi_hole(), access="write")) == await served(  # type: ignore[arg-type]
+        create_server(pi_hole(), access=Access.WRITE)
+    )
+
+
+def test_an_unknown_access_level_is_refused_with_the_known_ones() -> None:
+    with pytest.raises(ValueError, match=r"Unknown access level: admin\. The levels are read, write, destructive\."):
+        create_server(pi_hole(), access="admin")  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_areas_keep_only_their_tools() -> None:
+    tools = await served(create_server(pi_hole(), areas=["dns", "padd"], access=Access.DESTRUCTIVE))
 
     assert set(tools) == {"dns_blocking", "dns_set_blocking", "padd_summary"}
 
@@ -74,7 +98,7 @@ async def test_areas_keep_only_their_tools(serve: Serve) -> None:
 def test_every_tool_is_tagged_with_its_area_alone() -> None:
     # `--areas` keeps a tool by its first tag: the resource it's mounted as, or
     # `insights` for the tools on the client itself, which span areas.
-    tools = list_tools(AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD)))
+    tools = list_tools(pi_hole())
     insights = {"explain_domain", "explain_client", "check_health"}
 
     def area(name: str) -> str:
@@ -84,15 +108,16 @@ def test_every_tool_is_tagged_with_its_area_alone() -> None:
 
 
 def test_an_unknown_area_is_refused_with_the_known_ones() -> None:
-    with pytest.raises(ValueError, match=r"Unknown areas: nope\. The areas are action, clients, .*stats\."):
-        create_server(AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD)), areas=["stats", "nope"])
+    with pytest.raises(
+        ValueError, match=r"Unknown areas: nope\. The areas are action, clients, .*replicate, .*stats\."
+    ):
+        create_server(pi_hole(), areas=["stats", "nope"])
 
 
 @pytest.mark.anyio
 async def test_a_tool_call_reaches_the_pi_hole_and_returns_its_model(serve: Serve, sent: list[httpx2.Request]) -> None:
     body = {"blocking": "enabled", "timer": None, "took": 0.0001}
-    server = create_server(AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(body)))
-    async with Client(server) as client:
+    async with Client(create_server(pi_hole(transport=serve(body)))) as client:
         result = await client.call_tool("dns_blocking", {})
 
     assert result.structured_content == body
@@ -100,21 +125,123 @@ async def test_a_tool_call_reaches_the_pi_hole_and_returns_its_model(serve: Serv
 
 
 @pytest.mark.anyio
-async def test_the_server_logs_out_when_it_stops() -> None:
+async def test_the_server_logs_out_of_each_pi_hole_when_it_stops() -> None:
     requests: list[str] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(f"{request.method} {request.url.path}")
+        requests.append(f"{request.method} {request.url.host}{request.url.path}")
         if request.url.path == "/api/auth":
             return httpx2.Response(200, json={"session": {"sid": "session-id"}, "took": 0.0})
         return httpx2.Response(200, json={"blocking": "enabled", "timer": None, "took": 0.0})
 
-    api = AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=httpx2.MockTransport(handler))
-    async with Client(create_server(api)) as client:
+    api = pi_hole(transport=httpx2.MockTransport(handler))
+    secondary = pi_hole(SECONDARY_URL, httpx2.MockTransport(handler))
+    async with Client(create_server(api, secondary=secondary)) as client:
         await client.call_tool("dns_blocking", {})
 
-    assert requests == ["POST /api/auth", "GET /api/dns/blocking", "DELETE /api/auth"]
+    # The secondary never logged in, so it has no session to log out of.
+    assert requests == ["POST pi.hole/api/auth", "GET pi.hole/api/dns/blocking", "DELETE pi.hole/api/auth"]
     assert api.is_closed
+    assert secondary.is_closed
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("secondary", "access", "areas", "replicates"),
+    [
+        pytest.param(True, Access.DESTRUCTIVE, None, True, id="secondary and destructive access"),
+        pytest.param(True, Access.DESTRUCTIVE, ["replicate"], True, id="its area chosen"),
+        pytest.param(False, Access.DESTRUCTIVE, None, False, id="no secondary"),
+        pytest.param(True, Access.WRITE, None, False, id="write access"),
+        pytest.param(True, Access.DESTRUCTIVE, ["stats"], False, id="its area left out"),
+    ],
+)
+async def test_the_replicate_tool_needs_a_secondary_and_destructive_access(
+    secondary: bool, access: Access, areas: list[str] | None, replicates: bool
+) -> None:
+    server = create_server(
+        pi_hole(),
+        secondary=pi_hole(SECONDARY_URL) if secondary else None,
+        areas=areas,
+        access=access,
+    )
+    tools = await served(server)
+
+    assert ("replicate_to_secondary" in tools) is replicates
+    assert ("replicate_to_secondary" in (server.instructions or "")) is replicates
+    if replicates:
+        assert tools["replicate_to_secondary"] == (False, True)
+
+
+@pytest.mark.anyio
+async def test_the_replicate_tool_replicates_the_server_s_pi_hole_onto_the_secondary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[AsyncPiHole, AsyncPiHole, bool]] = []
+
+    async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gravity: bool) -> ReplicationReport:
+        calls.append((primary, secondary, update_gravity))
+        return REPORT
+
+    monkeypatch.setattr("gravitywell.mcp.areplicate", areplicate)
+    api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
+    async with Client(create_server(api, secondary=secondary, access=Access.DESTRUCTIVE)) as client:
+        result = await client.call_tool("replicate_to_secondary", {"update_gravity": False})
+
+    assert calls == [(api, secondary, False)]
+    assert result.structured_content == REPORT.model_dump(mode="json")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        pytest.param(
+            httpx2.HTTPStatusError(
+                "Forbidden",
+                request=httpx2.Request("POST", f"{SECONDARY_URL}/api/teleporter"),
+                response=httpx2.Response(403),
+            ),
+            "The secondary Pi-hole refused it (403). With application passwords, both Pi-holes need "
+            "`webserver.api.app_sudo` on.",
+            id="refused",
+        ),
+        pytest.param(
+            httpx2.HTTPStatusError(
+                "Server error",
+                request=httpx2.Request("GET", f"{BASE_URL}/api/teleporter"),
+                response=httpx2.Response(500),
+            ),
+            "The primary Pi-hole answered with an error (500).",
+            id="an error",
+        ),
+        pytest.param(
+            httpx2.ConnectError("refused", request=httpx2.Request("GET", f"{SECONDARY_URL}/api/config/dns")),
+            "Couldn't reach the secondary Pi-hole (ConnectError).",
+            id="unreachable",
+        ),
+        pytest.param(
+            TimeoutError("The secondary didn't restart within 60 seconds of the restore."),
+            "The secondary didn't restart within 60 seconds of the restore.",
+            id="no restart",
+        ),
+    ],
+)
+async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
+    error: Exception, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def areplicate(*_: object, **__: object) -> ReplicationReport:
+        raise error
+
+    monkeypatch.setattr("gravitywell.mcp.areplicate", areplicate)
+    async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL), access=Access.DESTRUCTIVE)) as client:
+        with pytest.raises(ToolError) as raised:
+            await client.call_tool("replicate_to_secondary", {})
+
+    assert str(raised.value) == message
+
+
+# `gravitywell mcp`
 
 
 @pytest.fixture
@@ -129,186 +256,199 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[FastMCP, dict[str, Any]]
     return calls
 
 
-@pytest.mark.parametrize(
-    ("args", "env", "message"),
-    [
-        (
-            [],
-            {"PIHOLE_URL": None},
-            "Set --url or PIHOLE_URL to the Pi-hole's URL, or name a saved Pi-hole with --pihole.",
-        ),
-        ([], {"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD to an application password"),
-        (["--areas", "stats,nope"], {}, "Invalid value for --areas: Unknown areas: nope."),
-        (["--verify", "/no/such/ca.pem"], {}, "Invalid value for --verify"),
-    ],
-)
-def test_the_command_reports_what_is_missing_or_wrong(
-    args: list[str], env: dict[str, str | None], message: str, runs: list[tuple[FastMCP, dict[str, Any]]]
+@pytest.fixture
+def created(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Record the URL, password and certificate check of each client made."""
+    clients: list[dict[str, object]] = []
+
+    # A client's `PiHoleAuth` is made first, as an argument to `AsyncPiHole`.
+    def pi_hole_auth(password: str) -> PiHoleAuth:
+        clients.append({"password": password})
+        return PiHoleAuth(password)
+
+    def async_pi_hole(url: str, **kwargs: Any) -> AsyncPiHole:
+        clients[-1].update(url=url, verify=kwargs["verify"])
+        return AsyncPiHole(url, **kwargs)
+
+    monkeypatch.setattr("gravitywell._cli.mcp.AsyncPiHole", async_pi_hole)
+    monkeypatch.setattr("gravitywell._cli.shared.AsyncPiHole", async_pi_hole)
+    monkeypatch.setattr("gravitywell._cli.mcp.PiHoleAuth", pi_hole_auth)
+    monkeypatch.setattr("gravitywell._cli.shared.PiHoleAuth", pi_hole_auth)
+    return clients
+
+
+def mcp(*args: str, env: dict[str, str | None] | None = None) -> Any:
+    return CliRunner().invoke(cli, ["mcp", *args], env=env if env is not None else dict.fromkeys(ENV))
+
+
+def test_the_command_serves_the_saved_primary_by_default(
+    write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    result = CliRunner().invoke(main, args, env=ENV | env)
+    write_config(PRIMARY, primary="primary-password")
 
-    assert (result.exit_code, message in result.output, runs) == (2, True, [])
-
-
-def test_the_command_serves_over_stdio_with_the_tools_allowed(runs: list[tuple[FastMCP, dict[str, Any]]]) -> None:
-    result = CliRunner().invoke(main, ["--areas", "dns, padd", "--allow-destructive"], env=ENV)
+    result = mcp(env=ENV)
 
     assert result.exit_code == 0, result.output
+    # The environment doesn't count without --env.
+    assert created == [{"url": "http://primary.lan", "password": "primary-password", "verify": True}]
     [(server, kwargs)] = runs
     assert kwargs == {"transport": "stdio", "show_banner": False}
     assert server.name == "gravitywell"
 
 
-@pytest.mark.parametrize(("host", "warned"), [("127.0.0.1", False), ("localhost", False), ("0.0.0.0", True)])  # noqa: S104
-def test_the_command_serves_over_http_and_warns_when_others_can_reach_it(
-    host: str, warned: bool, runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    result = CliRunner().invoke(main, ["--transport", "http", "--host", host, "--port", "8765"], env=ENV)
-
-    assert result.exit_code == 0, result.output
-    [(_, kwargs)] = runs
-    assert kwargs == {"transport": "http", "host": host, "port": 8765, "show_banner": False}
-    assert ("has no authentication" in result.output) is warned
-
-
-@pytest.mark.parametrize(("value", "verify"), [("false", False), ("no", False), ("true", True), ("1", True)])
-def test_verify_takes_true_or_false(
-    value: str, verify: bool, monkeypatch: pytest.MonkeyPatch, runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    created: list[object] = []
-
-    def pi_hole(url: str, **kwargs: Any) -> AsyncPiHole:
-        created.append(kwargs["verify"])
-        return AsyncPiHole(url, **kwargs)
-
-    monkeypatch.setattr("gravitywell.mcp.AsyncPiHole", pi_hole)
-    result = CliRunner().invoke(main, ["--verify", value], env=ENV)
-
-    assert (result.exit_code, created) == (0, [verify])
-
-
-@pytest.fixture
-def created(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    """Record the URL, password and certificate check the client gets."""
-    settings: dict[str, object] = {}
-
-    def pi_hole(url: str, **kwargs: Any) -> AsyncPiHole:
-        settings.update(url=url, verify=kwargs["verify"])
-        return AsyncPiHole(url, **kwargs)
-
-    def pi_hole_auth(password: str) -> PiHoleAuth:
-        settings["password"] = password
-        return PiHoleAuth(password)
-
-    monkeypatch.setattr("gravitywell.mcp.AsyncPiHole", pi_hole)
-    monkeypatch.setattr("gravitywell.mcp.PiHoleAuth", pi_hole_auth)
-    return settings
-
-
-def test_an_env_file_supplies_the_settings_as_written(
-    tmp_path: Path, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    env_file = tmp_path / "pihole.env"
-    env_file.write_text("# The test Pi-hole\nPIHOLE_URL=http://pi.hole\nPIHOLE_PASSWORD=pa${HOME}ss\n")
-    unset = dict.fromkeys(ENV)
-
-    result = CliRunner().invoke(main, ["--env-file", str(env_file)], env=unset)
-
-    assert result.exit_code == 0, result.output
-    assert created == {"url": "http://pi.hole", "password": "pa${HOME}ss", "verify": True}
-
-
-def test_variables_already_set_win_over_the_env_file(
-    tmp_path: Path, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    env_file = tmp_path / "pihole.env"
-    env_file.write_text("PIHOLE_URL=http://from-the-file\nPIHOLE_PASSWORD=from-the-file\n")
-
-    result = CliRunner().invoke(main, ["--env-file", str(env_file)], env=ENV)
-
-    assert result.exit_code == 0, result.output
-    assert created == {"url": BASE_URL, "password": PASSWORD, "verify": True}
-
-
-def test_a_missing_env_file_is_refused(tmp_path: Path, runs: list[tuple[FastMCP, dict[str, Any]]]) -> None:
-    result = CliRunner().invoke(main, ["--env-file", str(tmp_path / "missing.env")], env=ENV)
-
-    assert (result.exit_code, "does not exist" in result.output, runs) == (2, True, [])
-
-
-def test_pihole_serves_a_saved_pi_hole_and_ignores_the_environment(
-    write_config: WriteConfig, created: dict[str, object], runs: list[tuple[FastMCP, dict[str, Any]]]
+def test_the_command_replicates_onto_a_saved_secondary_with_destructive_access(
+    write_config: WriteConfig, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
-    result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV | {"PIHOLE_VERIFY": "true"})
+    result = mcp("--access", "destructive", "--areas", "replicate")
 
     assert result.exit_code == 0, result.output
-    assert created == {"url": "https://secondary.lan", "password": "secondary-password", "verify": False}
+    [(server, _)] = runs
+    assert "replicate_to_secondary" in (server.instructions or "")
 
 
-@pytest.mark.parametrize(
-    ("args", "refused"),
-    [
-        pytest.param(["--url", "http://other.lan"], "--url", id="url"),
-        pytest.param(["--verify", "false"], "--verify", id="verify"),
-        pytest.param(["--env-file", "{env_file}"], "--env-file", id="env file"),
-        pytest.param(["--url", "http://other.lan", "--verify", "false"], "--url and --verify", id="url and verify"),
-    ],
-)
-def test_pihole_refuses_the_options_that_name_another_pi_hole(
-    args: list[str],
-    refused: str,
-    write_config: WriteConfig,
-    tmp_path: Path,
-    runs: list[tuple[FastMCP, dict[str, Any]]],
+def test_pihole_serves_the_saved_secondary_alone(
+    write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    write_config(PRIMARY, primary="primary-password")
-    env_file = tmp_path / "pihole.env"
-    env_file.write_text(f"PIHOLE_URL={BASE_URL}\n")
+    write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
-    result = CliRunner().invoke(
-        main, ["--pihole", "primary", *(arg.format(env_file=env_file) for arg in args)], env=ENV
-    )
+    result = mcp("--pihole", "secondary", "--access", "destructive")
 
-    assert (result.exit_code, f"leave out {refused}." in result.output, runs) == (2, True, [])
+    assert result.exit_code == 0, result.output
+    assert created == [{"url": "https://secondary.lan", "password": "secondary-password", "verify": False}]
+    [(server, _)] = runs
+    assert "replicate_to_secondary" not in (server.instructions or "")
 
 
 @pytest.mark.parametrize(
     ("config", "message"),
     [
-        pytest.param(None, "Can't read {config_dir}/config.toml: No such file or directory.", id="nothing saved"),
-        pytest.param(PRIMARY, "has no [secondary] Pi-hole.", id="no such Pi-hole"),
+        pytest.param(None, "No Pi-hole is saved: save one with `gravitywell setup`, or serve", id="nothing saved"),
+        pytest.param(PRIMARY + '[secondary]\nurl = "pi-2"\nverify = true\n', "url in [secondary]", id="broken"),
     ],
 )
-def test_pihole_reports_a_saved_pi_hole_it_cannot_load(
-    config: str | None,
-    message: str,
-    config_dir: Path,
-    write_config: WriteConfig,
-    runs: list[tuple[FastMCP, dict[str, Any]]],
+def test_the_command_reports_saved_pi_holes_it_cannot_load(
+    config: str | None, message: str, write_config: WriteConfig, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     if config is not None:
         write_config(config, primary="primary-password")
 
-    result = CliRunner().invoke(main, ["--pihole", "secondary"], env=ENV)
+    result = mcp()
 
-    assert (result.exit_code, message.format(config_dir=config_dir) in result.output, runs) == (1, True, [])
+    assert (result.exit_code != 0, message in result.output, runs) == (True, True, [])
 
 
-def test_python_dash_m_runs_the_command(
-    monkeypatch: pytest.MonkeyPatch, runs: list[tuple[FastMCP, dict[str, Any]]]
+def test_env_serves_the_pi_hole_the_environment_names(
+    created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    for name, value in ENV.items():
-        if value is None:
-            monkeypatch.delenv(name, raising=False)
-        else:
-            monkeypatch.setenv(name, value)
-    monkeypatch.setattr(sys, "argv", ["gravitywell.mcp", "--areas", "padd"])
+    result = mcp("--env", env=ENV | {"PIHOLE_VERIFY": "false"})
+
+    assert result.exit_code == 0, result.output
+    assert created == [{"url": BASE_URL, "password": PASSWORD, "verify": False}]
+
+
+def test_an_env_file_supplies_the_settings_as_written(
+    tmp_path: Path, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    env_file = tmp_path / "pihole.env"
+    env_file.write_text("# The test Pi-hole\nPIHOLE_URL=http://pi.hole\nPIHOLE_PASSWORD=pa${HOME}ss\n")
+
+    result = mcp("--env-file", str(env_file))
+
+    assert result.exit_code == 0, result.output
+    assert created == [{"url": "http://pi.hole", "password": "pa${HOME}ss", "verify": True}]
+
+
+def test_variables_already_set_win_over_the_env_file(
+    tmp_path: Path, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    env_file = tmp_path / "pihole.env"
+    env_file.write_text("PIHOLE_URL=http://from-the-file\nPIHOLE_PASSWORD=from-the-file\n")
+
+    result = mcp("--env-file", str(env_file), env=ENV)
+
+    assert result.exit_code == 0, result.output
+    assert created == [{"url": BASE_URL, "password": PASSWORD, "verify": True}]
+
+
+@pytest.mark.parametrize(
+    ("args", "env", "message"),
+    [
+        (["--env"], {"PIHOLE_URL": None}, "Set PIHOLE_URL to the Pi-hole's URL"),
+        (["--env"], {"PIHOLE_URL": "pi.hole"}, "PIHOLE_URL must be an http:// or https:// URL"),
+        (["--env"], {"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD to the Pi-hole's application password."),
+        (["--env"], {"PIHOLE_VERIFY": "/no/such/ca.pem"}, "PIHOLE_VERIFY: can't read /no/such/ca.pem"),
+        (["--env"], {"PIHOLE_VERIFY": __file__}, "PIHOLE_VERIFY: Can't load the CA file"),
+        (["--env", "--pihole", "primary"], {}, "--pihole serves a saved Pi-hole: leave out --env."),
+        (["--env", "--areas", "stats,nope"], {}, "Invalid value for --areas: Unknown areas: nope."),
+        (["--env", "--http", "::1"], {}, "Put an IPv6 address in brackets, such as [::1] or [::1]:8000."),
+        (["--env", "--http", "pi.lan:"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "pi.lan:http"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "70000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[pi.lan]:9000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1]9000"], {}, "Give [HOST][:PORT]"),
+        (["--env", "--http", "[::1]:"], {}, "Give [HOST][:PORT]"),
+    ],
+)
+def test_the_command_reports_what_is_missing_or_wrong(
+    args: list[str], env: dict[str, str | None], message: str, runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    result = mcp(*args, env=ENV | env)
+
+    assert (result.exit_code, message in result.output, runs) == (2, True, [])
+
+
+@pytest.mark.parametrize(
+    ("args", "host", "port", "warned"),
+    [
+        pytest.param(["--http"], "127.0.0.1", 8000, False, id="the default"),
+        pytest.param(["--http", "9000"], "127.0.0.1", 9000, False, id="a port alone"),
+        pytest.param(["--http", ":9000"], "127.0.0.1", 9000, False, id="a port after a colon"),
+        pytest.param(["--http", "127.0.0.1"], "127.0.0.1", 8000, False, id="a host alone"),
+        pytest.param(["--http", "localhost:9000"], "localhost", 9000, False, id="localhost"),
+        pytest.param(["--http", "[::1]"], "::1", 8000, False, id="an IPv6 host alone"),
+        pytest.param(["--http", "[::1]:9000"], "::1", 9000, False, id="an IPv6 host and port"),
+        pytest.param(["--http", "0.0.0.0:9000"], "0.0.0.0", 9000, True, id="every address"),  # noqa: S104
+    ],
+)
+def test_http_serves_at_an_address_and_warns_when_others_can_reach_it(
+    args: list[str], host: str, port: int, warned: bool, runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    result = mcp("--env", *args, env=ENV)
+
+    assert result.exit_code == 0, result.output
+    [(_, kwargs)] = runs
+    assert kwargs == {"transport": "http", "host": host, "port": port, "show_banner": False}
+    assert ("has no authentication" in result.output) is warned
+
+
+def test_the_command_offers_the_server_s_access_levels() -> None:
+    assert list(gravitywell._cli.mcp.ACCESS_LEVELS) == [level.value for level in Access]
+
+
+@pytest.mark.parametrize(
+    ("missing", "extra"),
+    [pytest.param("fastmcp", True, id="the mcp extra"), pytest.param("gravitywell.mcp", False, id="gravitywell's own")],
+)
+def test_the_command_asks_for_the_mcp_extra_without_it(
+    missing: str, extra: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_import = builtins.__import__
+
+    def without(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == missing or name.startswith(f"{missing}."):
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+        return real_import(name, *args, **kwargs)
+
     monkeypatch.delitem(sys.modules, "gravitywell.mcp")
+    monkeypatch.setattr(builtins, "__import__", without)
 
-    with pytest.raises(SystemExit) as exit_info:
-        runpy.run_module("gravitywell.mcp", run_name="__main__")
+    result = mcp("--env", env=ENV)
 
-    assert exit_info.value.code == 0
-    assert [kwargs["transport"] for _, kwargs in runs] == ["stdio"]
+    # A module of gravitywell's own missing is a bug, not a missing extra.
+    if extra:
+        assert (result.exit_code, 'pip install "gravitywell[mcp]"' in result.output) == (1, True)
+    else:
+        assert isinstance(result.exception, ModuleNotFoundError)

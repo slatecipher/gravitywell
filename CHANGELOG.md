@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `gravitywell.config.load_configs()`, which loads every saved Pi-hole at once, as a `PiHoleConfigs` with a `primary` and a `secondary`, each a `PiHoleConfig`. Iterating over it yields each saved Pi-hole. The `secondary` is `None` when `config.toml` has no `[secondary]` section, and one with a wrong value raises, as `load_config("secondary")` would. It reads the same files as `load_config()`, which doesn't change. See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
+- `gravitywell.replicate()` and `areplicate()`, which copy a primary Pi-hole's rules, lists and settings to a secondary, once each call. They restore the primary's groups, lists, domain rules and clients onto the secondary from a Teleporter backup that stays in memory, wait for the secondary's FTL to restart, update its gravity (`update_gravity=False` skips it), and copy the `dns`, `resolver` and `database` settings that differ, such as local DNS records and upstreams. The secondary keeps its passwords, web server, DHCP and NTP settings, the settings of its own machine (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and `dns.hostRecord`), and those an environment variable sets. They return a `ReplicationReport` of the tables restored, the settings changed and skipped, and the gravity update. See [Replicas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#replicas).
+- `gravitywell replicate`, which copies the saved primary Pi-hole's rules, lists and settings to the saved secondary with `replicate()`, and prints what it restored, changed and skipped. `--no-gravity` skips the secondary's gravity update. See [Two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#two-pi-holes).
+- The MCP server's `replicate_to_secondary` tool, in the `replicate` area, so a model can sync two Pi-holes when you ask it to. `gravitywell mcp` serves it for the saved primary when a secondary is saved and `--access` is `destructive`, and `create_server()` when given a `secondary=` client. Its errors say which Pi-hole failed, and to turn on `webserver.api.app_sudo` after a `403`, without a URL.
+
+### Changed
+
+- **Breaking:** the MCP server is now `gravitywell mcp`, a subcommand of the `gravitywell` command, in place of `gravitywell-mcp`, and `python -m gravitywell mcp` in place of `python -m gravitywell.mcp`. It still needs the `mcp` extra, and says so without it. Its options are fewer:
+  - It serves the saved primary by default, or the saved Pi-hole `--pihole` names. Before, it needed `--pihole` or a URL.
+  - `--env` serves the Pi-hole `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` name, and `--env-file FILE` reads them from a `.env` file, as before. `--url` and `--verify` are gone: set `PIHOLE_URL` and `PIHOLE_VERIFY`.
+  - `--access read|write|destructive`, `read` by default, replaces `--allow-writes` (`--access write`) and `--allow-destructive` (`--access destructive`).
+  - `--http [HOST][:PORT]` replaces `--transport http --host HOST --port PORT`. `--http` alone serves at `127.0.0.1:8000`, and a host or port alone fills in the other, so `--http 9000` serves at `127.0.0.1:9000`. An IPv6 address goes in brackets, such as `[::1]:9000`.
+
+  Change an app's configuration from `gravitywell-mcp --pihole primary --allow-writes` to `gravitywell mcp --access write`, for one. See [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md).
+- **Breaking:** `gravitywell.mcp.create_server()` takes `access`, a `gravitywell.mcp.Access`, in place of `allow_writes` and `allow_destructive`, and an optional `secondary`. `Access` is a `StrEnum` of `READ` (the default), `WRITE` and `DESTRUCTIVE`, so `create_server(api, allow_writes=True)` becomes `create_server(api, access=Access.WRITE)`. `gravitywell.mcp.main` is gone.
+
 ## [0.4.0] - 2026-12-03
 
 ### Changed

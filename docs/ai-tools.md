@@ -2,7 +2,7 @@
 
 gravitywell is written for AI models as much as for people. Each of its endpoints is also a tool a model can call, through [ClientX](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): `list_tools(api)` returns one per endpoint, with a description written for a model, JSON Schemas of its arguments and result, hints that say whether it changes anything, and errors a model can act on.
 
-[`gravitywell-mcp`](mcp.md) serves these tools to Claude and other MCP clients, ready-made. This page is for using them in an agent of your own.
+[`gravitywell mcp`](mcp.md) serves these tools to Claude and other MCP clients, ready-made. This page is for using them in an agent of your own.
 
 ## Listing the tools
 
@@ -64,7 +64,7 @@ Some questions take several endpoints, and knowledge of how Pi-hole decides, to 
 | `explain_client(address, recent=10)` | Who a device is and which rules apply to it: the network device with that IP address, its maker and hostnames, the clients that match it, best first, as Pi-hole picks them, their groups, and its most recent queries. |
 | `check_health()` | What's wrong with the Pi-hole, in plain words, the most urgent first: DNS or blocking off, lists that failed, diagnosis messages, temperature, memory and load, and available updates. See [Health checks](maintenance.md#health-checks). |
 
-A model would otherwise make four or five calls for each, and need to know the order Pi-hole matches rules and clients in. `gravitywell-mcp` tells models to start with them.
+A model would otherwise make four or five calls for each, and need to know the order Pi-hole matches rules and clients in. `gravitywell mcp` tells models to start with them.
 
 ## Calling tools
 

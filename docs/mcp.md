@@ -1,6 +1,6 @@
 # MCP server
 
-`gravitywell-mcp` serves gravitywell's [AI tools](ai-tools.md) over the [Model Context Protocol](https://modelcontextprotocol.io), so Claude Code, Claude Desktop and other MCP clients can check on and manage a Pi-hole. Ask "why is this site blocked?", "which device is making all these queries?" or "is my Pi-hole healthy?", and the model calls the tools that answer it.
+`gravitywell mcp` serves gravitywell's [AI tools](ai-tools.md) over the [Model Context Protocol](https://modelcontextprotocol.io), so Claude Code, Claude Desktop and other MCP clients can check on and manage a Pi-hole. Ask "why is this site blocked?", "which device is making all these queries?" or "is my Pi-hole healthy?", and the model calls the tools that answer it. With two Pi-holes, ask it to sync them, too.
 
 It serves read-only tools unless you allow more, and only the API areas you choose.
 
@@ -12,13 +12,13 @@ The server is in the `mcp` extra:
 pip install "gravitywell[mcp]"
 ```
 
-Or let [uv](https://docs.astral.sh/uv/) run it without installing it first, as the examples below do: `uvx --from "gravitywell[mcp]" gravitywell-mcp`.
+Or let [uv](https://docs.astral.sh/uv/) run it without installing it first, as the examples below do: `uvx --from "gravitywell[mcp]" gravitywell mcp`. Without the extra, `gravitywell mcp` says to install it.
 
 ## Configure
 
-The server serves one Pi-hole: a [saved Pi-hole](connecting.md#saved-pi-holes) that `--pihole` names, or else the one the environment names. Either way, the password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords).
+The server serves one Pi-hole: the saved primary, the saved Pi-hole `--pihole` names, or with `--env`, the one the environment names. The password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords).
 
-### A saved Pi-hole
+### Saved Pi-holes
 
 Save a primary Pi-hole, and optionally a secondary, with `gravitywell setup`, which asks for each one's URL and application password and logs in to check them. It's in the core package, so it needs no extra:
 
@@ -26,11 +26,15 @@ Save a primary Pi-hole, and optionally a secondary, with `gravitywell setup`, wh
 uvx gravitywell setup
 ```
 
-[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then serve it with `--pihole primary`, or the secondary with `--pihole secondary`. The server reads only the saved files: it ignores `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY`, and refuses `--url`, `--verify` and `--env-file` given with `--pihole`, so one Pi-hole's password never goes to another's URL.
+[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then `gravitywell mcp` serves the primary, and `gravitywell mcp --pihole secondary` the secondary. The server reads only the saved files, never `PIHOLE_URL` or `PIHOLE_PASSWORD`, so one Pi-hole's password never goes to another's URL. A saved Pi-hole it can't load stops it, with an error that names the file to fix.
+
+### Two Pi-holes
+
+Serving the primary with a secondary saved, and `--access destructive`, the server adds `replicate_to_secondary`, which [copies](connecting.md#replicas) the primary's groups, lists, domain rules and clients, and its DNS settings, to the secondary. It copies once, when called: make changes through the primary, then ask the model to sync the Pi-holes, each time. The secondary keeps its own passwords, web server, DHCP and network settings. `gravitywell replicate` does the same from the command line, without a model, such as from cron.
 
 ### The environment
 
-Without `--pihole`, the server reads the Pi-hole's URL and password from the environment, or from a `.env` file that `--env-file` names, such as in a container or from a secret manager:
+With `--env`, the server serves the Pi-hole the environment names, such as in a container or from a secret manager, rather than a saved one. `--env-file` reads the variables from a `.env` file:
 
 | Variable | What it sets |
 |---|---|
@@ -38,7 +42,7 @@ Without `--pihole`, the server reads the Pi-hole's URL and password from the env
 | `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
 | `PIHOLE_VERIFY` | How to check an HTTPS certificate: `true` (the default), `false`, or the path of a CA file, such as the Pi-hole's `tls_ca.crt`, which Python 3.13 and later refuse. See [HTTPS](connecting.md#https). |
 
-Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact.
+Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact. A server started this way serves one Pi-hole, without `replicate_to_secondary`.
 
 ## Add it to an app
 
@@ -46,10 +50,10 @@ Variables already in the environment win over the file's, and the file's values 
 
 ```bash
 claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell-mcp --pihole primary
+  uvx --from "gravitywell[mcp]" gravitywell mcp
 ```
 
-For the secondary, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
 
 **Claude Desktop, or a project's `.mcp.json` in Claude Code:** add it to the `mcpServers` of the app's configuration file, which Claude Desktop opens from **Settings › Developer › Edit Config**.
 
@@ -58,28 +62,27 @@ For the secondary, add a second server, such as `pihole-secondary`, with `--piho
   "mcpServers": {
     "pihole": {
       "command": "uvx",
-      "args": [
-        "--from", "gravitywell[mcp]", "gravitywell-mcp",
-        "--pihole", "primary"
-      ]
+      "args": ["--from", "gravitywell[mcp]", "gravitywell", "mcp"]
     }
   }
 }
 ```
 
-**Other MCP clients:** have them run `gravitywell-mcp` with the same arguments: it speaks MCP over stdio, the default. Or serve it [over HTTP](#http-transport).
+**Other MCP clients:** have them run `gravitywell mcp` with the same arguments: it speaks MCP over stdio, the default. Or serve it [over HTTP](#http-transport).
 
 Restart the app, or reconnect the server, after changing its options: the tools are chosen when it starts.
 
 ## Access levels
 
-| Option | Tools served |
-|---|---|
-| None, the default | The read-only tools: they change nothing. |
-| `--allow-writes` | Also the tools that only add, and delete or overwrite nothing: `domains_add`, `lists_add`, `groups_add`, `clients_add`, `config_add_dns_record`, `config_add_cname_record`, `config_add_reverse_server` and `config_add_static_lease`. |
-| `--allow-destructive` | Every tool, including those that delete, update, overwrite, flush or restart, such as `domains_delete`, `dns_set_blocking`, `config_update` and `action_restart_dns`. |
+`--access` sets what the tools may do. Each level includes the ones before it:
 
-Start read-only, and allow more when you need it. Most MCP clients also ask you before they run a tool. With an application password, the Pi-hole's [`app_sudo`](connecting.md#settings-that-need-app_sudo) setting is a second guard: with it off, no tool can change settings or sessions.
+| `--access` | Tools served |
+|---|---|
+| `read`, the default | The read-only tools: they change nothing. |
+| `write` | Also the tools that only add, and delete or overwrite nothing: `domains_add`, `lists_add`, `groups_add`, `clients_add`, `config_add_dns_record`, `config_add_cname_record`, `config_add_reverse_server` and `config_add_static_lease`. |
+| `destructive` | Every tool, including those that delete, update, overwrite, flush or restart, such as `domains_delete`, `dns_set_blocking`, `config_update` and `action_restart_dns`, and `replicate_to_secondary` with a secondary saved. |
+
+Start read-only, and allow more when you need it. Most MCP clients also ask you before they run a tool. With an application password, the Pi-hole's [`app_sudo`](connecting.md#settings-that-need-app_sudo) setting is a second guard: with it off, no tool can change settings or sessions, or replicate.
 
 ## Areas
 
@@ -90,13 +93,14 @@ These sets cover common uses:
 | Use | `--areas` | Access |
 |---|---|---|
 | Monitoring: whether the Pi-hole is all right, what it's doing, why a site is blocked, which device sends which queries | `insights,padd,stats,queries,info` | Read-only is enough. |
-| Blocking and allowing sites | `insights,search,domains,lists,dns` | `--allow-writes` adds rules and lists; `--allow-destructive` also changes and removes them, and pauses blocking. |
-| Local DNS and DHCP: local records, static leases, the devices on the network | `insights,config,dhcp,network` | `--allow-writes` adds records and leases; `--allow-destructive` also deletes them and changes the upstream servers and other settings. |
+| Blocking and allowing sites | `insights,search,domains,lists,dns` | `--access write` adds rules and lists; `--access destructive` also changes and removes them, and pauses blocking. |
+| Local DNS and DHCP: local records, static leases, the devices on the network | `insights,config,dhcp,network` | `--access write` adds records and leases; `--access destructive` also deletes them and changes the upstream servers and other settings. |
+| Two Pi-holes: change the primary, then sync the secondary | add `replicate` to any set | `--access destructive`. |
 
 For example, to serve the monitoring set:
 
 ```bash
-gravitywell-mcp --pihole primary --areas insights,padd,stats,queries,info
+gravitywell mcp --areas insights,padd,stats,queries,info
 ```
 
 Keep `insights` in any set: the server's instructions point the model to its tools first. Sets combine, too: add `logs` to the monitoring set when you're troubleshooting.
@@ -120,6 +124,7 @@ Every area:
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces, routes and gateway. |
 | `padd` | The Pi-hole's state in one call, as PADD shows it. |
 | `queries` | The query log, and values to filter it by. |
+| `replicate` | `replicate_to_secondary`, which copies the primary's rules, lists and DNS settings to the saved secondary. See [Two Pi-holes](#two-pi-holes). |
 | `search` | The rules and list entries that match a domain. |
 | `sessions` | The sessions logged in to the API. |
 | `stats` | Totals and top lists, over the last 24 hours or a time range. |
@@ -130,33 +135,39 @@ The [API reference](reference.md) lists each area's tools.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | | Serves a [saved Pi-hole](#a-saved-pi-hole), rather than `--url` and `PIHOLE_PASSWORD`. Not with `--url`, `--verify` or `--env-file`. |
-| `--env-file FILE` | | Reads `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
-| `--url URL` | `$PIHOLE_URL` | The Pi-hole's URL. |
-| `--verify VALUE` | `$PIHOLE_VERIFY`, else `true` | `true`, `false`, or a CA file to check the certificate against. |
+| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](#saved-pi-holes) to serve. The primary can [replicate](#two-pi-holes) onto the secondary. Not with `--env` or `--env-file`. |
+| `--env` | | Serves the Pi-hole [the environment](#the-environment) names, rather than a saved one. |
+| `--env-file FILE` | | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
+| `--access read\|write\|destructive` | `read` | What the tools may do: see [Access levels](#access-levels). |
 | `--areas LIST` | every area | The [areas](#areas) to serve, comma-separated. |
-| `--allow-writes` | off | Adds the tools that only add. |
-| `--allow-destructive` | off | Adds every tool. Implies `--allow-writes`. |
-| `--transport stdio\|http` | `stdio` | `stdio` for an app that launches the server, `http` to serve it at an address. |
-| `--host HOST` | `127.0.0.1` | The HTTP transport's address. |
-| `--port PORT` | `8000` | The HTTP transport's port. |
+| `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#http-transport), rather than over stdio, at `127.0.0.1:8000`, or the host or port given in its place. |
 
-`python -m gravitywell.mcp` runs the same command.
+`python -m gravitywell mcp` runs the same command.
 
 ## HTTP transport
 
-`--transport http` serves the tools at `http://127.0.0.1:8000/mcp`, for an app that connects to a server rather than launching one:
+`--http` serves the tools at `http://127.0.0.1:8000/mcp`, for an app that connects to a server rather than launching one:
 
 ```bash
-gravitywell-mcp --pihole primary --transport http
+gravitywell mcp --http
 ```
 
-The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other `--host`, it prints a warning.
+Give it a host, a port or both, and it fills in the part left out from `127.0.0.1:8000`:
+
+| `--http …` | Serves at |
+|---|---|
+| (nothing) | `127.0.0.1:8000` |
+| `9000` or `:9000` | `127.0.0.1:9000` |
+| `localhost` | `localhost:8000` |
+| `0.0.0.0:9000` | every address, on port `9000` |
+| `[::1]` or `[::1]:9000` | IPv6: `::1`, on port `8000` or `9000` |
+
+An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
 
 ## How it behaves
 
-- It logs in to the Pi-hole on the first tool call, reuses that session, and logs out when it stops.
-- Its instructions tell the model what a Pi-hole is, to start with `check_health` for health and `padd_summary` for activity, to use `explain_domain` and `explain_client` for the questions they answer, and that times are in UTC.
+- It logs in to each Pi-hole on the first tool call that needs it, reuses that session, and logs out when it stops.
+- Its instructions tell the model what a Pi-hole is, to start with `check_health` for health and `padd_summary` for activity, to use `explain_domain` and `explain_client` for the questions they answer, that times are in UTC, and with `replicate_to_secondary`, to make changes through the primary and sync when asked.
 - A tool that fails returns an error the model can read and act on, such as the setting to turn on after a `403`. Errors never include the session or the password.
 
 ## Building your own server
@@ -168,10 +179,10 @@ The HTTP transport has no authentication: anyone who can reach its address can u
 import os
 
 from gravitywell import AsyncPiHole, PiHoleAuth
-from gravitywell.mcp import create_server
+from gravitywell.mcp import Access, create_server
 
 api = AsyncPiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
-server = create_server(api, areas=["insights", "stats", "queries", "dns"], allow_writes=True)
+server = create_server(api, areas=["insights", "stats", "queries", "dns"], access=Access.WRITE)
 
 
 @server.tool
@@ -184,4 +195,4 @@ if __name__ == "__main__":
     server.run()  # stdio; the server logs out of the Pi-hole when it stops
 ```
 
-It takes an `AsyncPiHole`, and the same choices as the command: `areas`, `allow_writes` and `allow_destructive`. An unknown area raises a `ValueError` that lists the areas. The server closes the client, logging out, when it stops.
+It takes an `AsyncPiHole`, and the same choices as the command: `areas`, and `access`, an `Access`: `Access.READ` (the default), `Access.WRITE` or `Access.DESTRUCTIVE`. `Access` is a `StrEnum`, so its value, such as `"write"`, works too. An unknown area or access level raises a `ValueError` that lists them. Pass `secondary=`, another `AsyncPiHole`, to add `replicate_to_secondary` with `Access.DESTRUCTIVE`. The server closes the clients, logging out, when it stops.
