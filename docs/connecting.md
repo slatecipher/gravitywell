@@ -120,7 +120,51 @@ with (
 # Leaving the block logged out of both.
 ```
 
-gravitywell doesn't keep Pi-holes in step: to change both, make the change through each client. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each, such as with `--pihole primary` and `--pihole secondary`.
+To change both, make the change through each client, or make the change on the primary and [replicate](#replicas) it. `AsyncPiHole` clients can send their requests to every Pi-hole at once, with [`asyncio.gather()`](async.md#concurrent-requests). The [MCP server](mcp.md) serves one Pi-hole, so run one for each, such as with `--pihole primary` and `--pihole secondary`.
+
+### Replicas
+
+`replicate()` makes a secondary Pi-hole a replica of the primary, so devices get the same answers from either: `areplicate()` for `AsyncPiHole` clients.
+
+<!-- docs_src/connecting/replicate.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth, replicate
+from gravitywell.config import load_config
+
+primary_config = load_config("primary")
+secondary_config = load_config("secondary")
+
+with (
+    PiHole(
+        primary_config.url, auth=PiHoleAuth(primary_config.password), verify=primary_config.verify
+    ) as primary,
+    PiHole(
+        secondary_config.url,
+        auth=PiHoleAuth(secondary_config.password),
+        verify=secondary_config.verify,
+    ) as secondary,
+):
+    report = replicate(primary, secondary)
+
+print("Restored:", ", ".join(report.tables))
+print("Changed:", ", ".join(report.changed) or "nothing")
+print("Skipped:", ", ".join(report.skipped) or "nothing")
+```
+
+It copies:
+
+- **The gravity tables:** the groups, lists, domain rules and clients, which replace the secondary's own. It restores them from a Teleporter backup of the primary that stays in memory.
+- **The `dns`, `resolver` and `database` settings:** local DNS and CNAME records, upstreams, conditional forwarding, DNSSEC, rate limits, blocking mode and the rest. It sends only the settings that differ, in one change.
+
+The secondary keeps its own passwords and web server settings, which a Teleporter restore of the settings would overwrite, and its DHCP, NTP and other settings. It also keeps the settings that describe its own machine: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` (the addresses it answers with) and `dns.hostRecord`. A setting an environment variable sets on the secondary, such as an `FTLCONF_` variable in Docker, can't be changed through the API, so `replicate()` leaves it too, and lists it in the report's `skipped`.
+
+What to expect:
+
+- It never changes the primary. It reads both Pi-holes before it changes the secondary, so a failed read leaves the secondary as it was.
+- The restore restarts the secondary's FTL, which `replicate()` waits for: its DNS pauses for a few seconds. A settings change that restarts FTL pauses it again.
+- It then updates the secondary's gravity, so the lists' domains take effect, which takes seconds to minutes. Pass `update_gravity=False` to skip it: a list the secondary didn't have then blocks nothing until its next update.
+- With [application passwords](#passwords), both Pi-holes need `webserver.api.app_sudo` on: the backup and the restore answer `403` without it. See [Settings that need `app_sudo`](#settings-that-need-app_sudo).
+- A failure after the restore, such as a refused setting, leaves the secondary's gravity tables replaced: run it again once fixed.
 
 ## Saved Pi-holes
 
