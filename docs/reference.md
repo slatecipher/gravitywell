@@ -15,13 +15,15 @@ Every public name in gravitywell: the clients, the methods on each API area, the
 | `gravitywell.areplicate(primary, secondary, *, update_gravity=True)` → `ReplicationReport` | `replicate` for `AsyncPiHole` clients, to `await`. |
 | `gravitywell.models` | The Pydantic models of request and response bodies, such as `SummaryResponse` and `TimeRange`. Each endpoint returns a model of the whole response body, and each response model has `took`, the seconds the Pi-hole took. |
 | `gravitywell.config.load_config(pihole="primary")` | Loads a saved Pi-hole, `"primary"` or `"secondary"`, from `~/.config/gravitywell`, or `$XDG_CONFIG_HOME/gravitywell`, as a `PiHoleConfig`. A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. See [Saved Pi-holes](connecting.md#saved-pi-holes). |
-| `gravitywell setup` | The command that asks for a primary Pi-hole, and optionally a secondary, logs in to check each, and saves them for `load_config()` and `gravitywell-mcp --pihole`. Also `python -m gravitywell setup`. See [Saved Pi-holes](connecting.md#saved-pi-holes). |
+| `gravitywell setup` | The command that asks for a primary Pi-hole, and optionally a secondary, logs in to check each, and saves them for `load_config()`, `gravitywell mcp` and `gravitywell replicate`. Also `python -m gravitywell setup`. See [Saved Pi-holes](connecting.md#saved-pi-holes). |
 | `gravitywell.config.PiHoleConfig` | A saved Pi-hole: its `url`, its `password`, which the `repr` leaves out, and `verify`, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the saved CA file. |
 | `gravitywell.config.load_pi_holes()` | Loads every saved Pi-hole as a `PiHolesConfig`, reading the same files as `load_config()` and raising the same errors. See [Saved Pi-holes](connecting.md#saved-pi-holes). |
 | `gravitywell.config.PiHolesConfig` | The saved Pi-holes: `primary`, a `PiHoleConfig`, and `secondary`, a `PiHoleConfig` or `None` when `config.toml` has no `[secondary]` section. |
 | `gravitywell.config.PiHoleName` | The names of the saved Pi-holes: `Literal["primary", "secondary"]`. |
-| `gravitywell.mcp.create_server(api, *, areas=None, allow_writes=False, allow_destructive=False)` | Builds a FastMCP server with the AI tools of an `AsyncPiHole`, with the `mcp` extra. See [MCP server](mcp.md). |
-| `gravitywell.mcp.main` | The `gravitywell-mcp` command. See [MCP server](mcp.md#options). |
+| `gravitywell replicate [--no-gravity]` | The command that makes the saved secondary a replica of the saved primary, with `replicate()`, and prints what it copied. See [Two Pi-holes](mcp.md#two-pi-holes). |
+| `gravitywell mcp [--pihole …] [--env \| --env-file FILE] [--access …] [--areas LIST] [--http [[HOST]:PORT]]` | The command that serves the AI tools over MCP, with the `mcp` extra. Also `python -m gravitywell mcp`. See [MCP server](mcp.md#options). |
+| `gravitywell.mcp.create_server(api, *, secondary=None, areas=None, access=Access.READ)` | Builds a FastMCP server with the AI tools of an `AsyncPiHole`, with the `mcp` extra: the read-only tools by default, `Access.WRITE` adds those that only add, and `Access.DESTRUCTIVE` every tool, and `replicate_to_secondary` with a `secondary`. See [MCP server](mcp.md#building-your-own-server). |
+| `gravitywell.mcp.Access` | The access levels, a `StrEnum`: `READ`, `WRITE` and `DESTRUCTIVE`, from the least allowed to the most, whose values `--access` takes. |
 
 Close a client to log out: leave its `with` block, or call `close()` (`await aclose()` for `AsyncPiHole`).
 
@@ -29,10 +31,10 @@ Close a client to log out: leave its `with` block, or call `close()` (`await acl
 
 - **Method:** the call on a client named `api`, with its arguments and defaults, what it returns, and what it does. It returns a model from `gravitywell.models`, or `None` when the Pi-hole answers with no body. `…` stands for more optional arguments, which the [guide](README.md) and the method's docstring describe. `AsyncPiHole` has the same method, to `await`.
 - **Pi-hole endpoint:** the request it sends, under the Pi-hole's `/api`. A method that checks something first, such as deleting a local DNS record, which looks up the stored entry, sends a `GET` before it.
-- **AI tool:** how [`list_tools`](ai-tools.md) marks the method's tool, which decides whether [`gravitywell-mcp`](mcp.md#access-levels) serves it:
+- **AI tool:** how [`list_tools`](ai-tools.md) marks the method's tool, which decides whether [`gravitywell mcp`](mcp.md#access-levels) serves it:
   - **read-only:** changes nothing. Served by default.
-  - **write:** adds something, and deletes or overwrites nothing. Served with `--allow-writes`.
-  - **destructive:** deletes, overwrites, restarts or flushes something. Served with `--allow-destructive`.
+  - **write:** adds something, and deletes or overwrites nothing. Served with `--access write`.
+  - **destructive:** deletes, overwrites, restarts or flushes something. Served with `--access destructive`.
   - **not a tool:** for Python code only.
 
 ## Insights: `api`

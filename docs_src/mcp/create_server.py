@@ -1,10 +1,10 @@
 import os
 
 from gravitywell import AsyncPiHole, PiHoleAuth
-from gravitywell.mcp import create_server
+from gravitywell.mcp import Access, create_server
 
 api = AsyncPiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
-server = create_server(api, areas=["insights", "stats", "queries", "dns"], allow_writes=True)
+server = create_server(api, areas=["insights", "stats", "queries", "dns"], access=Access.WRITE)
 
 
 @server.tool

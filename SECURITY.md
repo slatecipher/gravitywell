@@ -29,6 +29,6 @@ Please keep the details private until the advisory is published.
 This policy covers gravitywell itself: its clients, its AI tools and its MCP server. Examples of what to report:
 
 - A way for gravitywell to send or reveal a Pi-hole's password, session ID or CSRF token, such as in a URL, a log, an error or a tool's result.
-- A way for an AI model to reach what gravitywell keeps from it, such as a Teleporter backup, a setting outside those `api.config` covers, or a tool `gravitywell-mcp` shouldn't serve with the options it was given.
+- A way for an AI model to reach what gravitywell keeps from it, such as a Teleporter backup, a setting outside those `api.config` covers, or a tool `gravitywell mcp` shouldn't serve with the options it was given.
 
 Report vulnerabilities in Pi-hole itself to the [Pi-hole project](https://github.com/pi-hole/pi-hole/security), and those in gravitywell's dependencies, such as `clientx`, `httpx2`, `pydantic` or `fastmcp`, to those projects directly.

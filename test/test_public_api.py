@@ -209,7 +209,7 @@ def test_every_response_model_extends_base_response() -> None:
 def test_mcp_exports() -> None:
     import gravitywell.mcp
 
-    assert gravitywell.mcp.__all__ == ["create_server", "main"]
+    assert gravitywell.mcp.__all__ == ["Access", "create_server"]
 
 
 def test_version_is_the_installed_one() -> None:

@@ -85,10 +85,10 @@ Then add the server to Claude Code:
 
 ```bash
 claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell-mcp --pihole primary
+  uvx --from "gravitywell[mcp]" gravitywell mcp
 ```
 
-Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps asking for this domain?". It serves read-only tools until you add `--allow-writes` or `--allow-destructive`. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop and other MCP clients, and choosing which tools to serve.
+Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps asking for this domain?". It serves read-only tools until you allow more with `--access write` or `--access destructive`, which with a secondary saved also lets it sync the two. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop and other MCP clients, and choosing which tools to serve.
 
 ## Features
 
@@ -98,8 +98,8 @@ Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods, built on httpx2.
 - **AI tools.** Every endpoint is also a tool for a model, with descriptions written for one, JSON Schemas, safety hints, and errors it can act on. The insights tools answer common questions in one call: why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **Replicas.** `replicate()` makes a secondary Pi-hole a replica of the primary: its groups, lists, domain rules and clients, and its DNS settings, keeping the secondary's own passwords and network settings.
-- **An MCP server.** `gravitywell-mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose.
-- **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads and `gravitywell-mcp --pihole` serves.
+- **An MCP server.** `gravitywell mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose.
+- **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads, `gravitywell mcp` serves and `gravitywell replicate` keeps in step.
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, hand a model the session or the password hashes, or let a misspelled setting slip past silently, as Pi-hole would.
 
 ## Guide

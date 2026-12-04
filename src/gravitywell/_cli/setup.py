@@ -1,17 +1,17 @@
-"""The `gravitywell` command: `gravitywell setup` saves the Pi-holes to use.
+"""`gravitywell setup`, which saves the Pi-holes to use.
 
 It saves a primary Pi-hole, and optionally a secondary, which
 `gravitywell.config.load_config()` loads.
 """
 
 from pathlib import Path
-from typing import Any
 
 import click
-from httpx2 import URL, HTTPStatusError, RequestError, Response
+from httpx2 import URL, HTTPStatusError, RequestError
 from pydantic import ValidationError
 
 from gravitywell import PiHole, PiHoleAuth
+from gravitywell._cli.shared import reason
 from gravitywell._config import (
     CONFIG_FILE,
     PiHoleName,
@@ -23,16 +23,9 @@ from gravitywell._config import (
     ssl_context,
 )
 
-_CONTEXT: dict[str, Any] = {"help_option_names": ["-h", "--help"], "max_content_width": 100}
 
-
-@click.group(context_settings=_CONTEXT)
-def cli() -> None:
-    """gravitywell, a third-party client for the Pi-hole v6 REST API."""
-
-
-@cli.command()
-def setup() -> None:
+@click.command(name="setup")
+def setup_command() -> None:
     """Save a primary Pi-hole, and optionally a secondary.
 
     It asks for each Pi-hole's URL and application password, logs in to check
@@ -111,7 +104,7 @@ def _check(url: str, password: str, verify: bool | Path) -> str | None:
     except HTTPStatusError as error:
         if error.response.status_code == 401:
             return "The Pi-hole refused the password."
-        return f"{url} answered {error.response.status_code} ({_reason(error.response)}). Is it a Pi-hole v6?"
+        return f"{url} answered {error.response.status_code} ({reason(error.response)}). Is it a Pi-hole v6?"
     except RequestError as error:
         # Some errors, such as timeouts, have no message.
         return f"Couldn't reach {url}: {str(error) or type(error).__name__}."
@@ -119,11 +112,3 @@ def _check(url: str, password: str, verify: bool | Path) -> str | None:
         return f"{url} doesn't answer as a Pi-hole v6 does."
     click.echo(f"Logged in to Pi-hole {version} at {url}." if version else f"Logged in to the Pi-hole at {url}.")
     return None
-
-
-def _reason(response: Response) -> str:
-    """Return the Pi-hole's reason for an error, or the status's name."""
-    try:
-        return str(response.json()["error"]["message"])
-    except (ValueError, KeyError, TypeError):
-        return response.reason_phrase

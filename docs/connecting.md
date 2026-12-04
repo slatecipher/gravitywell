@@ -256,7 +256,7 @@ Python 3.13 and later check certificates more strictly, and refuse the certifica
 - Give the Pi-hole a certificate of your own, from a certificate authority that has the extension, as Pi-hole's TLS documentation explains.
 - Or relax that check for this context only, with `context.verify_flags &= ~ssl.VERIFY_X509_STRICT` after creating it. The client still checks that the certificate comes from the Pi-hole's certificate authority and names the host it connects to.
 
-gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `--verify`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
+gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `PIHOLE_VERIFY`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
 
 `verify=False` skips the check. Use it only on a network you trust: the connection is still encrypted, but anyone who can intercept it could pose as the Pi-hole and read the password.
 
