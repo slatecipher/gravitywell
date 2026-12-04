@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from gravitywell.config import PiHoleConfig, PiHolesConfig, load_config, load_configs
+from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config, load_configs
 
 # A self-signed CA made for these tests, whose key was thrown away:
 #
@@ -171,7 +171,7 @@ def test_load_config_refuses_a_wrong_value(
 def test_load_configs_loads_both(write_config: WriteConfig) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
-    assert load_configs() == PiHolesConfig(
+    assert load_configs() == PiHoleConfigs(
         PiHoleConfig("http://primary.lan", "primary-password", True),
         PiHoleConfig("https://secondary.lan", "secondary-password", False),
     )

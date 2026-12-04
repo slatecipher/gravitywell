@@ -44,7 +44,7 @@ class PiHoleConfig(_PiHole):
 
 
 @dataclass(frozen=True)
-class PiHolesConfig:
+class PiHoleConfigs:
     """The saved Pi-holes, ready to connect to.
 
     Attributes:
@@ -92,7 +92,7 @@ def load_config(pihole: PiHoleName = "primary") -> PiHoleConfig:
     return _pi_hole(directory, config_file, _load_config(config_file), pihole)
 
 
-def load_configs() -> PiHolesConfig:
+def load_configs() -> PiHoleConfigs:
     """Load every saved Pi-hole: the primary, and the secondary if there is one.
 
     It reads the same files as `load_config()`, and checks them the same way,
@@ -112,7 +112,7 @@ def load_configs() -> PiHolesConfig:
     config = _load_config(config_file)
     primary = _pi_hole(directory, config_file, config, "primary")
     secondary = _pi_hole(directory, config_file, config, "secondary") if "secondary" in config else None
-    return PiHolesConfig(primary, secondary)
+    return PiHoleConfigs(primary, secondary)
 
 
 def _pi_hole(directory: Path, config_file: Path, config: dict[str, Any], pihole: PiHoleName) -> PiHoleConfig:
