@@ -1,0 +1,4 @@
+# Secrets: the token and the saved Pi-holes, which `docker compose run --rm setup` writes.
+token.env
+config/*
+!config/.gitkeep
