@@ -21,7 +21,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
     added = api.domains.add("deny", "exact", "ads.example.com", comment="Banner ads")
     if added.processed and added.processed.errors:
         print(added.processed.errors[0].error)
-    print(api.explain_domain("ads.example.com").rules)
+    print(api.insights.explain_domain("ads.example.com").rules)
 
     # A 4xx or 5xx raises httpx2.HTTPStatusError, with the Pi-hole's reason in the body.
     try:

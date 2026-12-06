@@ -3,7 +3,7 @@ import os
 from gravitywell import PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
-    why = api.explain_domain("ads.example.com")
+    why = api.insights.explain_domain("ads.example.com")
     print(f"Blocking is {why.blocking}")
     for rule in why.rules:
         groups = ", ".join(why.groups[group] for group in rule.groups)

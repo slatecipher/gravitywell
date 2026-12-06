@@ -13,6 +13,8 @@ with PiHole(config.url, auth=auth, verify=config.verify) as api:
 
     api.dns.set_blocking(False, timer=300)  # pause blocking for five minutes
 
-    why = api.explain_domain("ads.example.com")  # rules, lists and recent queries in one call
+    why = api.insights.explain_domain(
+        "ads.example.com"
+    )  # rules, lists and recent queries in one call
     for rule in why.rules:
         print(f"{rule.type} rule ({rule.kind}): {rule.domain}")

@@ -207,7 +207,7 @@ def test_explain_domain_gathers_matches_their_groups_and_recent_queries(
         "/api/queries": query_log(query("doubleclick.net", "GRAVITY", "192.168.1.235")),
     }
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
-        explanation = api.explain_domain("doubleclick.net", recent=5)
+        explanation = api.insights.explain_domain("doubleclick.net", recent=5)
 
     assert (explanation.domain, explanation.blocking) == ("doubleclick.net", "enabled")
     assert [(r.type, r.kind) for r in explanation.rules] == [("deny", "regex")]
@@ -239,7 +239,7 @@ def test_explain_client_finds_the_device_and_ranks_records_as_pi_hole_tries_them
         "/api/queries": query_log(query("example.com", "FORWARDED", "fd00::20")),
     }
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
-        explanation = api.explain_client("fd00::20")
+        explanation = api.insights.explain_client("fd00::20")
 
     assert explanation.device is not None and explanation.device.mac_vendor == "Raspberry Pi Trading Ltd"
     # IP address, subnet, MAC address (in any case), hostname, interface; not
@@ -266,7 +266,7 @@ def test_explain_client_of_an_address_the_pi_hole_has_not_seen_has_no_device(rou
         "/api/queries": query_log(),
     }
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
-        explanation = api.explain_client("192.168.1.77")
+        explanation = api.insights.explain_client("192.168.1.77")
 
     assert (explanation.device, explanation.clients, explanation.groups) == (None, [], {})
 
@@ -274,7 +274,7 @@ def test_explain_client_of_an_address_the_pi_hole_has_not_seen_has_no_device(rou
 def test_explain_client_refuses_an_address_that_is_not_an_ip_address(route: Route, sent: list[httpx2.Request]) -> None:
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route({})) as api:
         with pytest.raises(ArgumentError, match="isn't an IP address") as error:
-            api.explain_client("laptop.lan")
+            api.insights.explain_client("laptop.lan")
 
     assert (error.value.parameter, sent) == ("address", [])
 
@@ -310,7 +310,7 @@ def test_check_health_lists_each_problem_most_urgent_first(route: Route) -> None
         }
     )
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
-        report = api.check_health()
+        report = api.insights.check_health()
 
     assert report.findings == [
         "Blocking is disabled, so every domain gets through: it resumes in 30 seconds.",
@@ -341,7 +341,7 @@ def test_check_health_names_each_blocking_problem(status: str, finding: str, rou
     with PiHole(
         BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(health_bodies(**{"/api/dns/blocking": blocking(status)}))
     ) as api:
-        assert api.check_health().findings == [finding]
+        assert api.insights.check_health().findings == [finding]
 
 
 @pytest.mark.anyio
@@ -356,9 +356,9 @@ async def test_async_insights_send_the_same_requests(route: Route, sent: list[ht
         }
     )
     async with AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
-        explanation = await api.explain_domain("doubleclick.net")
-        client = await api.explain_client("192.168.1.20")
-        report = await api.check_health()
+        explanation = await api.insights.explain_domain("doubleclick.net")
+        client = await api.insights.explain_client("192.168.1.20")
+        report = await api.insights.check_health()
 
     assert (len(explanation.lists), client.device is not None, report.findings) == (1, True, [])
     assert [request.url.path for request in sent] == [
@@ -377,16 +377,17 @@ async def test_async_insights_send_the_same_requests(route: Route, sent: list[ht
         "/api/padd",
     ]
     with pytest.raises(ArgumentError):
-        await api.explain_client("not an address")
+        await api.insights.explain_client("not an address")
 
 
 def test_ai_tools_list_the_insights_as_read_only_tools_tagged_insights() -> None:
     tools: dict[str, Any] = {tool.name: tool for tool in list_tools(PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD)))}
 
     assert {
-        name: (tools[name].read_only, tools[name].tags) for name in ("explain_domain", "explain_client", "check_health")
+        name: (tools[name].read_only, tools[name].tags)
+        for name in ("insights_explain_domain", "insights_explain_client", "insights_check_health")
     } == {
-        "explain_domain": (True, ("insights",)),
-        "explain_client": (True, ("insights",)),
-        "check_health": (True, ("insights",)),
+        "insights_explain_domain": (True, ("insights",)),
+        "insights_explain_client": (True, ("insights",)),
+        "insights_check_health": (True, ("insights",)),
     }

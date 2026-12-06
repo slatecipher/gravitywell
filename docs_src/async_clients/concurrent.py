@@ -10,7 +10,7 @@ async def main() -> None:
         blocking, summary, health = await asyncio.gather(
             api.dns.blocking(),
             api.stats.summary(),
-            api.check_health(),
+            api.insights.check_health(),
         )
         print(blocking.blocking, summary.queries.total, health.findings)
 
