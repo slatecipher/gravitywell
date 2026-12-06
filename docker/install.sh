@@ -88,7 +88,17 @@ mv compose.yaml.tmp compose.yaml
 
 docker compose up -d
 
-host=$(hostname)
+# Other machines reach this one by its LAN address: a name, such as `hostname`
+# gives, may not resolve elsewhere, or a search domain may send it elsewhere.
+address() {
+    if command -v ip >/dev/null 2>&1; then
+        ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'
+    elif command -v ipconfig >/dev/null 2>&1; then
+        ipconfig getifaddr "$(route -n get default | awk '/interface:/ {print $2}')"
+    fi
+}
+host=$(address 2>/dev/null || true)
+host=${host:-<HOST>}
 cat <<EOF
 
 gravitywell is running at http://$host:8080/mcp, with $access access. To

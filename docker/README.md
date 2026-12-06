@@ -73,7 +73,8 @@ into `config/` first and give `/config/<file>`.
 
 ## 3. Connect
 
-In the `gravitywell` folder:
+In the `gravitywell` folder, with `<HOST>` the host's IP address, which
+`install.sh` prints:
 
 ```sh
 claude mcp add --scope user --transport http pihole http://<HOST>:8080/mcp \
@@ -84,6 +85,11 @@ claude mcp get pihole        # Status: ✔ Connected
 In a Claude Code session that was already open, run `/mcp` to reconnect. Other
 clients: a streamable-HTTP connection to `http://<HOST>:8080/mcp`, with the
 header `Authorization: Bearer <token>`.
+
+Use the IP address rather than the host's name, unless your DNS serves that
+name: the token is sent in the clear, and a DNS search domain can turn a bare
+name, such as `myhost`, into `myhost.example.com`, which may be a server on
+the internet.
 
 To check that the token is enforced, from another machine,
 `curl -s -o /dev/null -w '%{http_code}\n' http://<HOST>:8080/mcp` prints `401`.
