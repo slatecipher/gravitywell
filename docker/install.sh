@@ -3,13 +3,12 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 #
-# It makes a folder (./gravitywell, or the one GRAVITYWELL_DIR names), downloads
-# the stack's files into it, creates the token, builds the image, asks for your
-# Pi-holes, and starts the stack. Run it again to change the Pi-holes: it keeps
-# the files and the token it finds.
+# It makes a gravitywell folder in the current one, downloads the stack's files
+# into it, creates the token, builds the image, asks for your Pi-holes, and
+# starts the stack. Run it again from the same place to change the Pi-holes: it
+# keeps the files and the token it finds.
 set -eu
 
-dir=${GRAVITYWELL_DIR:-gravitywell}
 ref=${GRAVITYWELL_REF:-mainline}
 base="https://raw.githubusercontent.com/slatecipher/gravitywell/$ref/docker"
 
@@ -34,8 +33,8 @@ else
     fail "needs a terminal, to ask for your Pi-holes."
 fi
 
-mkdir -p "$dir/config"
-cd "$dir"
+mkdir -p gravitywell/config
+cd gravitywell
 echo "Setting up in $(pwd)"
 
 for file in Dockerfile compose.yaml Caddyfile; do

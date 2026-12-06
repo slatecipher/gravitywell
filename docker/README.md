@@ -30,17 +30,17 @@ On the Pi-hole to manage, and on a secondary if you'll replicate onto one:
 
 ## 2. Set up the stack
 
-On the host:
+On the host, `cd` to where you want the stack's folder, then:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 ```
 
-It downloads the files into `./gravitywell` (or the folder `GRAVITYWELL_DIR`
-names), sets `user:` in `compose.yaml` to you, creates the bearer token in
-`token.env`, builds the image, runs `setup`, and starts the stack. Run it again
-to change the Pi-holes: it keeps the files and the token it finds. Read it
-first, if you like: it's short.
+It downloads the files into a new `gravitywell` folder, sets `user:` in
+`compose.yaml` to you, creates the bearer token in `token.env`, builds the
+image, runs `setup`, and starts the stack. Run it again from the same place to
+change the Pi-holes: it keeps the files and the token it finds. Read it first,
+if you like: it's short.
 
 <details>
 <summary>Or by hand</summary>
