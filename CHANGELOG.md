@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the insights tools moved from the clients to an `insights` area of their own: `api.explain_domain()`, `api.explain_client()` and `api.check_health()` are now `api.insights.explain_domain()`, `api.insights.explain_client()` and `api.insights.check_health()`, on `PiHole` and `AsyncPiHole`. Their AI tools, and so the MCP server's, are now `insights_explain_domain`, `insights_explain_client` and `insights_check_health`, in the `insights` area as before. See [Insights tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#insights-tools).
+- gravitywell needs ClientX 0.11.0 or later, up from 0.8.0, whose resources can use the client's other resources, and so httpx2 2.17.0 or later, as ClientX does.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

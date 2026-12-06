@@ -19,8 +19,9 @@ api = PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
 tools = [tool for tool in list_tools(api) if tool.read_only]
 for tool in tools:
     print(f"{tool.name}: {tool.description.splitlines()[0]}")
-# check_health: Check the Pi-hole's health in one call, and list what's wrong.
-# stats_summary: Fetch totals of the Pi-hole's queries, clients and blocklists.
+# insights_explain_domain: Explain what the Pi-hole does with a domain, and why, in one call.
+# insights_explain_client: Explain who a client is, which groups it's in, and what it asked for.
+# insights_check_health: Check the Pi-hole's health in one call, and list what's wrong.
 # ...
 ```
 
@@ -28,11 +29,11 @@ Creating a client doesn't connect: the tools log in on the first call. Each `Too
 
 | Attribute | What it holds |
 |---|---|
-| `name` | The area and method, such as `stats_summary`, `domains_add` or `stats_database_top_domains`. The [insights tools](#insights-tools) are `explain_domain`, `explain_client` and `check_health`. |
+| `name` | The area and method, such as `stats_summary`, `domains_add` or `stats_database_top_domains`. The [insights tools](#insights-tools), such as `insights_explain_domain`, come first. |
 | `description` | What the tool does, when to use it rather than a similar one, and what to expect: side effects, limits, and errors such as a `403` that needs `app_sudo`. |
 | `input_schema`, `output_schema` | JSON Schemas of the arguments, each with its format, unit and allowed values, and of the result, each field described. |
 | `read_only`, `destructive`, `idempotent` | Hints about what a call changes: see [Safety hints](#safety-hints). |
-| `tags` | The tool's area first, such as `("stats",)`, or `("insights",)`. |
+| `tags` | The tool's area, such as `("stats",)` or `("insights",)`. |
 | `call(arguments)`, `acall(arguments)` | Calls the tool through the client, with the arguments the model chose. `acall()` for `AsyncPiHole`. |
 
 ## Safety hints
@@ -41,7 +42,7 @@ Each tool says how much it can change, in [MCP's terms](https://modelcontextprot
 
 | Kind | Hints | Tools |
 |---|---|---|
-| Read-only | `read_only` | Every tool that only reads, such as `stats_summary`, `queries_log` and `check_health`. |
+| Read-only | `read_only` | Every tool that only reads, such as `stats_summary`, `queries_log` and `insights_check_health`. |
 | Write | none | Tools that only add, and delete or overwrite nothing: `domains_add`, `lists_add`, `groups_add`, `clients_add`, `config_add_dns_record`, `config_add_cname_record`, `config_add_reverse_server` and `config_add_static_lease`. |
 | Destructive | `destructive` | Everything else: deleting, updating, moving and renaming, `dns_set_blocking`, `config_set_upstreams` and `config_update`, and every action, such as `action_update_gravity` and `action_restart_dns`. |
 
@@ -56,13 +57,13 @@ tools = [tool for tool in list_tools(api) if tool.read_only and tool.tags[0] in 
 
 ## Insights tools
 
-Some questions take several endpoints, and knowledge of how Pi-hole decides, to answer. The insights tools answer them in one call, as methods on the client itself, which Python code can call too:
+Some questions take several endpoints, and knowledge of how Pi-hole decides, to answer. The insights tools answer them in one call. They're the `insights` area, so Python code calls them as `api.insights.explain_domain()`:
 
 | Tool | What it answers |
 |---|---|
-| `explain_domain(domain, recent=10)` | Why the Pi-hole blocks or allows a domain: whether blocking is on, the allow and deny rules and list entries that match it, the names of their groups, and its most recent queries, with what happened to each. |
-| `explain_client(address, recent=10)` | Who a device is and which rules apply to it: the network device with that IP address, its maker and hostnames, the clients that match it, best first, as Pi-hole picks them, their groups, and its most recent queries. |
-| `check_health()` | What's wrong with the Pi-hole, in plain words, the most urgent first: DNS or blocking off, lists that failed, diagnosis messages, temperature, memory and load, and available updates. See [Health checks](maintenance.md#health-checks). |
+| `insights_explain_domain(domain, recent=10)` | Why the Pi-hole blocks or allows a domain: whether blocking is on, the allow and deny rules and list entries that match it, the names of their groups, and its most recent queries, with what happened to each. |
+| `insights_explain_client(address, recent=10)` | Who a device is and which rules apply to it: the network device with that IP address, its maker and hostnames, the clients that match it, best first, as Pi-hole picks them, their groups, and its most recent queries. |
+| `insights_check_health()` | What's wrong with the Pi-hole, in plain words, the most urgent first: DNS or blocking off, lists that failed, diagnosis messages, temperature, memory and load, and available updates. See [Health checks](maintenance.md#health-checks). |
 
 A model would otherwise make four or five calls for each, and need to know the order Pi-hole matches rules and clients in. `gravitywell mcp` tells models to start with them.
 

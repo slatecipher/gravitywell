@@ -2,7 +2,7 @@
 
 ## Health checks
 
-`api.check_health()` checks the Pi-hole in one call, and says what's wrong in plain words, the most urgent first:
+`api.insights.check_health()` checks the Pi-hole in one call, and says what's wrong in plain words, the most urgent first:
 
 <!-- docs_src/maintenance/health.py -->
 ```python
@@ -11,7 +11,7 @@ import os
 from gravitywell import PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
-    report = api.check_health()
+    report = api.insights.check_health()
     for finding in report.findings:  # in plain words, the most urgent first
         print(f"- {finding}")
     if not report.findings:

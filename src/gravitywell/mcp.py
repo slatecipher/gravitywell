@@ -66,11 +66,11 @@ These tools inspect and manage a Pi-hole, the network-wide DNS sinkhole that \
 blocks ads and trackers for every device that uses it as its DNS server. They \
 call the Pi-hole's REST API through gravitywell, a third-party client.
 
-- To check whether the Pi-hole is all right, start with `check_health`, and for \
-its activity, `padd_summary`.
-- To see why a domain is blocked or allowed, use `explain_domain`, and to \
-identify a device by its IP address, `explain_client`. Each gathers several \
-endpoints in one call.
+- To check whether the Pi-hole is all right, start with \
+`insights_check_health`, and for its activity, `padd_summary`.
+- To see why a domain is blocked or allowed, use `insights_explain_domain`, \
+and to identify a device by its IP address, `insights_explain_client`. Each \
+gathers several endpoints in one call.
 - Times are in UTC. Statistics cover the last 24 hours unless a tool takes a \
 time range.
 - Which tools exist depends on how the server was started: read-only ones by \

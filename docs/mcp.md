@@ -118,7 +118,7 @@ Every area:
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
 | `info` | Versions, the machine's resources and sensors, FTL's state, diagnosis messages. |
-| `insights` | `explain_domain`, `explain_client` and `check_health`, which answer in one call what takes several. |
+| `insights` | `insights_explain_domain`, `insights_explain_client` and `insights_check_health`, which answer in one call what takes several. |
 | `lists` | Blocklists and allowlists. |
 | `logs` | The DNS resolver's, FTL's and the web server's logs. |
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces, routes and gateway. |
@@ -169,7 +169,7 @@ To serve it to other machines, put it behind a proxy that checks a token. The re
 ## How it behaves
 
 - It logs in to each Pi-hole on the first tool call that needs it, reuses that session, and logs out when it stops.
-- Its instructions tell the model what a Pi-hole is, to start with `check_health` for health and `padd_summary` for activity, to use `explain_domain` and `explain_client` for the questions they answer, that times are in UTC, and with `replicate_to_secondary`, to make changes through the primary and sync when asked.
+- Its instructions tell the model what a Pi-hole is, to start with `insights_check_health` for health and `padd_summary` for activity, to use `insights_explain_domain` and `insights_explain_client` for the questions they answer, that times are in UTC, and with `replicate_to_secondary`, to make changes through the primary and sync when asked.
 - A tool that fails returns an error the model can read and act on, such as the setting to turn on after a `403`. Errors never include the session or the password.
 
 ## Building your own server

@@ -147,7 +147,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 ## Why is a domain blocked?
 
-`api.explain_domain()` answers in one call: whether blocking is on, the rules and list entries that match the domain, the names of their groups, and the domain's most recent queries, with what the Pi-hole did with each:
+`api.insights.explain_domain()` answers in one call: whether blocking is on, the rules and list entries that match the domain, the names of their groups, and the domain's most recent queries, with what the Pi-hole did with each:
 
 <!-- docs_src/blocking/explain.py -->
 ```python
@@ -156,7 +156,7 @@ import os
 from gravitywell import PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
-    why = api.explain_domain("ads.example.com")
+    why = api.insights.explain_domain("ads.example.com")
     print(f"Blocking is {why.blocking}")
     for rule in why.rules:
         groups = ", ".join(why.groups[group] for group in rule.groups)
@@ -168,5 +168,5 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 ```
 
 - `api.search.lists()` is the search it starts from: the rules and list entries that match a domain, with `partial=True` for those that only contain it.
-- `api.explain_client()` does the same for a device: the network device with that IP address, the clients that match it, best first, their groups, and its most recent queries.
+- `api.insights.explain_client()` does the same for a device: the network device with that IP address, the clients that match it, best first, their groups, and its most recent queries.
 - A query's `status` says what the Pi-hole did with it, such as `GRAVITY` (blocked by a blocklist), `DENYLIST` (an exact deny rule), `REGEX` (a regex deny rule), `FORWARDED` or `CACHE`. See [The query log](statistics.md#the-query-log).
