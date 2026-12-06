@@ -4,9 +4,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 #
 # It makes a gravitywell folder in the current one, downloads the stack's files
-# into it, creates the token, builds the image, asks for your Pi-holes, and
-# starts the stack. Run it again from the same place to change the Pi-holes: it
-# keeps the files and the token it finds.
+# into it, creates the token, builds the image, asks for your Pi-holes and what
+# the AI tools may do, and starts the stack. Run it again from the same place to
+# change either: it keeps the files and the token it finds.
 set -eu
 
 ref=${GRAVITYWELL_REF:-mainline}
@@ -62,17 +62,40 @@ docker compose build
 # Answering no to replacing saved Pi-holes keeps them, and goes on.
 docker compose run --rm setup <"$terminal" || [ -e config/gravitywell/config.toml ] ||
     fail "no Pi-hole saved. Run it again to save one."
+
+# The access level, in `command:`. The one set already is the default, so
+# running again keeps it, and changes only the level, not any --areas.
+current=$(sed -n 's/.*"--access", "\([a-z]*\)".*/\1/p' compose.yaml | head -n 1)
+cat <<EOF
+
+What may the AI tools do with your Pi-hole?
+  read         Look only: stats, queries, lists, rules, settings, health.
+  write        Also add domains, lists, groups, clients and DNS records.
+  destructive  Also change and delete, turn blocking off and restart FTL.
+               With a secondary saved, also overwrite it with the primary.
+EOF
+while :; do
+    printf 'Access [%s]: ' "${current:-read}"
+    IFS= read -r access <"$terminal" || fail "no answer."
+    access=${access:-${current:-read}}
+    case $access in
+    read | write | destructive) break ;;
+    *) echo "Answer read, write or destructive." ;;
+    esac
+done
+sed "s/\"--access\", \"[a-z]*\"/\"--access\", \"$access\"/" compose.yaml >compose.yaml.tmp
+mv compose.yaml.tmp compose.yaml
+
 docker compose up -d
 
 host=$(hostname)
 cat <<EOF
 
-gravitywell is running at http://$host:8080/mcp, read-only. To connect Claude
-Code, run this in $(pwd):
+gravitywell is running at http://$host:8080/mcp, with $access access. To
+connect Claude Code, run this in $(pwd):
 
   claude mcp add --scope user --transport http pihole http://$host:8080/mcp \\
     --header "Authorization: Bearer \$(cut -d= -f2 token.env)"
 
-To allow more than reading, see "Access" in
-https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md
+Run this script again to change the Pi-holes or the access level.
 EOF

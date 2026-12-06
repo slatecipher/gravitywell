@@ -38,9 +38,10 @@ curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/do
 
 It downloads the files into a new `gravitywell` folder, sets `user:` in
 `compose.yaml` to you, creates the bearer token in `token.env`, builds the
-image, runs `setup`, and starts the stack. Run it again from the same place to
-change the Pi-holes: it keeps the files and the token it finds. Read it first,
-if you like: it's short.
+image, runs `setup`, asks what the AI tools may do (see [Access](#access)), and
+starts the stack. Run it again from the same place to change the Pi-holes or the
+access: it keeps the files and the token it finds. Read it first, if you like:
+it's short.
 
 <details>
 <summary>Or by hand</summary>
@@ -89,10 +90,15 @@ To check that the token is enforced, from another machine,
 
 ## Access
 
-The server starts read-only. Set `command:` in `compose.yaml`, such as
-`["--access", "destructive"]` or `["--access", "write", "--areas", "dns,domains"]`,
-then run `docker compose up -d`. [Access levels](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#access-levels)
-and [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#areas) explain the options.
+`install.sh` asks for the access level: `read` (the default) only looks,
+`write` also adds, and `destructive` also changes and deletes. Set up by hand,
+the server is read-only. To change the level, run the script again, or set
+`command:` in `compose.yaml`, such as
+`["--access", "write", "--areas", "dns,domains"]`, then run
+`docker compose up -d`.
+[Access levels](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#access-levels)
+and [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#areas)
+explain the options.
 
 With a secondary saved and `--access destructive`, the server also offers
 `replicate_to_secondary`, which **overwrites** the secondary's groups, lists,
