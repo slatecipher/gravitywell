@@ -1,0 +1,34 @@
+x-gravitywell: &gravitywell
+  build: .
+  image: gravitywell:latest
+  # The saved Pi-holes are readable only by their owner: `id -u`:`id -g`.
+  user: "1000:1000"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  gravitywell:
+    <<: *gravitywell
+    # The access level: read, write or destructive. See README.md.
+    command: ["--access", "read"]
+    volumes: ["./config:/config:ro"]
+    # Not published: only caddy reaches it, on the compose network.
+    restart: unless-stopped
+
+  # `docker compose run --rm setup` saves the Pi-holes in ./config.
+  setup:
+    <<: *gravitywell
+    profiles: [setup]
+    entrypoint: ["gravitywell", "setup"]
+    command: []
+    volumes: ["./config:/config"]
+
+  caddy:
+    image: caddy:2.10
+    env_file: token.env
+    ports: ["8080:8080"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    restart: unless-stopped
+    depends_on: [gravitywell]

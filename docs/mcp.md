@@ -164,6 +164,8 @@ Give it a host, a port or both, and it fills in the part left out from `127.0.0.
 
 An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
 
+To serve it to other machines, put it behind a proxy that checks a token. The repository's [`docker/`](../docker/README.md) folder does that with Docker Compose: gravitywell behind Caddy, which asks for a bearer token, with `gravitywell setup` run in a container to save the Pi-holes.
+
 ## How it behaves
 
 - It logs in to each Pi-hole on the first tool call that needs it, reuses that session, and logs out when it stops.

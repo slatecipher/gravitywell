@@ -1,0 +1,12 @@
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	@authed header Authorization "Bearer {$MCP_TOKEN}"
+	handle @authed {
+		reverse_proxy gravitywell:8000
+	}
+	respond 401
+}
