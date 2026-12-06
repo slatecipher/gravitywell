@@ -1,7 +1,10 @@
 # Running gravitywell in Docker
 
-This folder runs [`gravitywell mcp`](../docs/mcp.md) as an HTTP server, so an
-MCP client such as Claude Code can manage a Pi-hole v6 over the network.
+These files run
+[`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md)
+as an HTTP server, so an MCP client such as Claude Code can manage a Pi-hole v6
+over the network. You need only the three files below, not the gravitywell
+repository: the image installs gravitywell from PyPI.
 
 ```
 MCP client ──HTTP + Bearer token──▶ caddy :8080 ──▶ gravitywell :8000 ──▶ Pi-hole(s)
@@ -20,15 +23,21 @@ On the Pi-hole to manage, and on a secondary if you'll replicate onto one:
 1. Under **Settings → Web interface / API** (Expert mode), generate an **app
    password**. Turn two-factor authentication off: gravitywell can't send codes.
 2. To let tools change settings or replicate, turn on
-   [`app_sudo`](../docs/connecting.md#settings-that-need-app_sudo):
+   [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#settings-that-need-app_sudo):
    `sudo pihole-FTL --config webserver.api.app_sudo true`, or in Docker, set
    `FTLCONF_webserver_api_app_sudo=true` on the Pi-hole's container.
 
 ## 2. Set up the stack
 
-In this folder:
+On the host, download the files into a new folder, and run everything below
+in it:
 
 ```sh
+mkdir -p gravitywell/config && cd gravitywell
+for f in Dockerfile compose.yaml Caddyfile; do
+  curl -fsSLO "https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/$f"
+done
+
 # The bearer token clients send.
 (umask 077; printf 'MCP_TOKEN=%s\n' "$(openssl rand -hex 32)" > token.env)
 
@@ -64,8 +73,8 @@ To check that the token is enforced, from another machine,
 
 The server starts read-only. Set `command:` in `compose.yaml`, such as
 `["--access", "destructive"]` or `["--access", "write", "--areas", "dns,domains"]`,
-then run `docker compose up -d`. [Access levels](../docs/mcp.md#access-levels)
-and [areas](../docs/mcp.md#areas) explain the options.
+then run `docker compose up -d`. [Access levels](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#access-levels)
+and [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#areas) explain the options.
 
 With a secondary saved and `--access destructive`, the server also offers
 `replicate_to_secondary`, which **overwrites** the secondary's groups, lists,
@@ -86,7 +95,7 @@ gravitywell is pre-1.0, so an upgrade can change its tools.
 ## Security
 
 - The token grants the server's access level, up to `destructive`. Keep
-  `token.env` private; `.gitignore` keeps it and `config/` out of git.
+  `token.env` and `config/` private, and out of any git repository.
 - caddy serves plain HTTP, so anyone watching the LAN can capture the token.
   For HTTPS, give caddy a site address with `tls internal` and have the client
   trust Caddy's root certificate (Claude Code: `NODE_EXTRA_CA_CERTS`).
