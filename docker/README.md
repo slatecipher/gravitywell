@@ -3,8 +3,9 @@
 These files run
 [`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md)
 as an HTTP server, so an MCP client such as Claude Code can manage a Pi-hole v6
-over the network. You need only the three files below, not the gravitywell
-repository: the image installs gravitywell from PyPI.
+over the network. You don't need the gravitywell repository: `install.sh`
+downloads the three files the stack needs, and the image installs gravitywell
+from PyPI.
 
 ```
 MCP client ──HTTP + Bearer token──▶ caddy :8080 ──▶ gravitywell :8000 ──▶ Pi-hole(s)
@@ -13,8 +14,8 @@ MCP client ──HTTP + Bearer token──▶ caddy :8080 ──▶ gravitywell 
 gravitywell's HTTP transport has no authentication, so only caddy is published:
 it passes on requests with the right bearer token and answers the rest `401`.
 
-You need Docker with Compose v2 on an arm64 or amd64 Linux host that can reach
-your Pi-holes.
+You need Docker with Compose v2, on a Linux host or a Mac with Docker Desktop,
+that can reach your Pi-holes.
 
 ## 1. Prepare each Pi-hole
 
@@ -29,8 +30,20 @@ On the Pi-hole to manage, and on a secondary if you'll replicate onto one:
 
 ## 2. Set up the stack
 
-On the host, download the files into a new folder, and run everything below
-in it:
+On the host:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+```
+
+It downloads the files into `./gravitywell` (or the folder `GRAVITYWELL_DIR`
+names), sets `user:` in `compose.yaml` to you, creates the bearer token in
+`token.env`, builds the image, runs `setup`, and starts the stack. Run it again
+to change the Pi-holes: it keeps the files and the token it finds. Read it
+first, if you like: it's short.
+
+<details>
+<summary>Or by hand</summary>
 
 ```sh
 mkdir -p gravitywell/config && cd gravitywell
@@ -41,9 +54,15 @@ done
 # The bearer token clients send.
 (umask 077; printf 'MCP_TOKEN=%s\n' "$(openssl rand -hex 32)" > token.env)
 
+# Run as you: `user:` must own the saved Pi-holes.
+sed -i.bak "s/1000:1000/$(id -u):$(id -g)/" compose.yaml
+
 docker compose build
 docker compose run --rm setup
+docker compose up -d
 ```
+
+</details>
 
 `setup` asks for each Pi-hole's URL and app password (hidden), logs in to check
 it, and saves it in `config/gravitywell/`, readable only by you. Use IP
@@ -51,12 +70,11 @@ addresses: `.local` names don't resolve inside containers. Pi-hole's own
 certificate is self-signed, so answer `false` to checking it, or copy its CA
 into `config/` first and give `/config/<file>`.
 
-If `id -u` and `id -g` aren't `1000`, change `user:` in `compose.yaml` first.
+## 3. Connect
 
-## 3. Start and connect
+In the `gravitywell` folder:
 
 ```sh
-docker compose up -d
 claude mcp add --scope user --transport http pihole http://<HOST>:8080/mcp \
   --header "Authorization: Bearer $(cut -d= -f2 token.env)"
 claude mcp get pihole        # Status: ✔ Connected
