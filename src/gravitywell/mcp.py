@@ -14,8 +14,9 @@ the same server from a client of your own:
 
 It registers the read-only tools by default. `Access.WRITE` adds the tools that
 change something without deleting or overwriting anything, such as adding a
-rule, and `Access.DESTRUCTIVE` adds the rest, and `replicate_to_secondary` when
-given a secondary. It needs the `mcp` extra:
+rule, and `Access.DESTRUCTIVE` adds the rest. Given a secondary, it adds
+`insights_combined_stats`, and with `Access.DESTRUCTIVE`,
+`replicate_to_secondary`. It needs the `mcp` extra:
 `pip install "gravitywell[mcp]"`.
 """
 
@@ -33,8 +34,9 @@ from httpx2 import HTTPStatusError, RequestError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from gravitywell import AsyncPiHole, __version__, areplicate
-from gravitywell.models import ReplicationReport
+from gravitywell import AsyncPiHole, __version__, acombine_stats, areplicate
+from gravitywell._combine import reason
+from gravitywell.models import CombinedStats, ReplicationReport
 
 __all__ = ["Access", "create_server"]
 
@@ -60,6 +62,8 @@ class Access(StrEnum):
 
 # The area, and tag, of the tool that replicates the Pi-hole onto a secondary.
 _REPLICATE = "replicate"
+# The area of the tool that combines the two Pi-holes' statistics.
+_INSIGHTS = "insights"
 
 _INSTRUCTIONS = """\
 These tools inspect and manage a Pi-hole, the network-wide DNS sinkhole that \
@@ -77,10 +81,29 @@ time range.
 default, and tools that change the Pi-hole only if the user allowed them.
 """
 
+_COMBINED_INSTRUCTIONS = """\
+- This Pi-hole is the primary of two, and devices may use either. For the \
+network's activity, such as how much was blocked or how many devices are \
+active, use `insights_combined_stats`: the other tools see this Pi-hole only.
+"""
+
 _REPLICATE_INSTRUCTIONS = """\
-- This Pi-hole is the primary of two. Make changes here, then call \
+- Make changes on this Pi-hole, the primary, then call \
 `replicate_to_secondary` when the user asks to sync the Pi-holes, so devices \
 that use the secondary get the same answers.
+"""
+
+_COMBINED_DESCRIPTION = """\
+Combine this Pi-hole's and the secondary's activity in the last 24 hours, as the network's.
+
+Use it for questions about the whole network, such as how many queries were \
+blocked or how many devices are active: devices may use either Pi-hole, and the \
+other statistics tools see this one only. It adds up the queries and their \
+10-minute history, works out the share blocked from the sums, and counts each \
+device once by IP address, though it used both. `piholes` holds each Pi-hole's \
+own summary, blocking status, messages, updates and uptime, this Pi-hole first; \
+a Pi-hole that didn't answer is in `failed` instead, and the totals leave it \
+out. It changes nothing.\
 """
 
 _REPLICATE_DESCRIPTION = """\
@@ -125,6 +148,29 @@ def _serves_replicate(areas: Collection[str] | None, access: Access) -> bool:
     It's destructive, as it overwrites the secondary, and in its own area.
     """
     return access is Access.DESTRUCTIVE and _chosen(_REPLICATE, areas)
+
+
+def _combined_tool(api: AsyncPiHole, secondary: AsyncPiHole) -> FastMCPTool:
+    """Build the tool that combines `api`'s and `secondary`'s statistics.
+
+    A ClientX tool belongs to one client, so this one is FastMCP's own.
+    """
+
+    async def insights_combined_stats() -> CombinedStats:
+        try:
+            return await acombine_stats(api, secondary)
+        except (HTTPStatusError, RequestError) as error:
+            # Raised only when neither answered: the primary's error.
+            raise ToolError(f"Neither Pi-hole answered: the primary {reason(error)}.") from error
+
+    return FastMCPTool.from_function(
+        insights_combined_stats,
+        description=_COMBINED_DESCRIPTION,
+        tags={_INSIGHTS},
+        annotations=ToolAnnotations(
+            read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+        ),
+    )
 
 
 def _replicate_tool(api: AsyncPiHole, secondary: AsyncPiHole) -> FastMCPTool:
@@ -181,15 +227,17 @@ def create_server(
     """Build an MCP server with `api`'s AI tools.
 
     It registers the tools of the areas named, or of every area, that `access`
-    allows. With a `secondary` and `Access.DESTRUCTIVE`, it also registers
-    `replicate_to_secondary`, in the `replicate` area, which copies `api`'s
-    rules, lists and DNS settings to the secondary when called. The server
-    closes the clients, logging out, when it stops.
+    allows. With a `secondary`, it also registers `insights_combined_stats`, in
+    the `insights` area, which combines both Pi-holes' statistics, and with
+    `Access.DESTRUCTIVE`, `replicate_to_secondary`, in the `replicate` area,
+    which copies `api`'s rules, lists and DNS settings to the secondary when
+    called. The server closes the clients, logging out, when it stops.
 
     Args:
         api: The client the tools call the Pi-hole through: the primary, when
             there's a secondary.
-        secondary: A client for a secondary Pi-hole to replicate `api` onto.
+        secondary: A client for a secondary Pi-hole, to combine statistics
+            with and replicate `api` onto.
         areas: API areas, such as `stats` and `queries`: the first part of a
             tool's name, and its tag. Every area by default.
         access: What the tools may do: the read-only tools by default. Its
@@ -209,8 +257,14 @@ def create_server(
     unknown = sorted(set(areas or ()) - set(known))
     if unknown:
         raise ValueError(f"Unknown areas: {', '.join(unknown)}. The areas are {', '.join(known)}.")
-    served = [fastmcp_tool(tool) for tool in tools if _serves(tool, areas, access)]
+    kept = [tool for tool in tools if _serves(tool, areas, access)]
+    served = [fastmcp_tool(tool) for tool in kept]
     instructions = _INSTRUCTIONS
+    if secondary is not None and _chosen(_INSIGHTS, areas):
+        # With the other insights tools, which lead the list.
+        insights = sum(tool.tags[0] == _INSIGHTS for tool in kept)
+        served.insert(insights, _combined_tool(api, secondary))
+        instructions += _COMBINED_INSTRUCTIONS
     if secondary is not None and _serves_replicate(areas, access):
         served.append(_replicate_tool(api, secondary))
         instructions += _REPLICATE_INSTRUCTIONS

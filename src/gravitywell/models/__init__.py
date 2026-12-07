@@ -28,6 +28,7 @@ from gravitywell.models._clients import (
     ClientSuggestionsResponse,
     ConfiguredClient,
 )
+from gravitywell.models._combine import CombinedQueries, CombinedStats, PiHoleFailure, PiHoleStats
 from gravitywell.models._config import (
     AllowedValue,
     ChangedSettingsResponse,
@@ -204,6 +205,11 @@ __all__ = [
     "ClientSuggestionsResponse",
     "ClientsResponse",
     "ConfiguredClient",
+    # gravitywell.models._combine
+    "CombinedQueries",
+    "CombinedStats",
+    "PiHoleFailure",
+    "PiHoleStats",
     # gravitywell.models._config
     "AllowedValue",
     "ChangedSettingsResponse",

@@ -14,6 +14,7 @@ Example:
 
 from gravitywell._auth import PiHoleAuth
 from gravitywell._client import AsyncPiHole, PiHole
+from gravitywell._combine import acombine_stats, combine_stats
 from gravitywell._replicate import areplicate, replicate
 from gravitywell._version import PIHOLE_VERSIONS, __version__
 
@@ -26,6 +27,9 @@ __all__ = [
     # gravitywell._client
     "AsyncPiHole",
     "PiHole",
+    # gravitywell._combine
+    "acombine_stats",
+    "combine_stats",
     # gravitywell._replicate
     "areplicate",
     "replicate",

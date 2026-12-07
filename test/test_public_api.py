@@ -16,7 +16,17 @@ from gravitywell.models import BaseResponse
 
 def test_package_exports() -> None:
     assert sorted(gravitywell.__all__) == sorted(
-        ["__version__", "areplicate", "AsyncPiHole", "PIHOLE_VERSIONS", "PiHole", "PiHoleAuth", "replicate"]
+        [
+            "__version__",
+            "acombine_stats",
+            "areplicate",
+            "AsyncPiHole",
+            "combine_stats",
+            "PIHOLE_VERSIONS",
+            "PiHole",
+            "PiHoleAuth",
+            "replicate",
+        ]
     )
     for name in gravitywell.__all__:
         assert hasattr(gravitywell, name), name
@@ -59,6 +69,8 @@ def test_models_exports() -> None:
             "ClientsResponse",
             "CnameRecord",
             "CnameRecordsResponse",
+            "CombinedQueries",
+            "CombinedStats",
             "ComponentUpdate",
             "ComponentVersion",
             "ConfigSetting",
@@ -139,6 +151,8 @@ def test_models_exports() -> None:
             "PaddQueries",
             "PaddResponse",
             "PaddSensors",
+            "PiHoleFailure",
+            "PiHoleStats",
             "ProcessedItem",
             "ProcessedItems",
             "ProcessingError",
