@@ -226,15 +226,15 @@ wheels = [
 
 [[package]]
 name = "clientx"
-version = "0.11.0"
+version = "0.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/7e/237cb69e8ad4ad3f38b97d3a45e4675635e79f34978cb8349597cc0a25cb/clientx-0.11.0.tar.gz", hash = "sha256:7aa7f60975f62018021d106430d47e6ea0becb4bc1cf46769fb573266ac9034c", size = 72030, upload-time = "2026-12-06T20:41:08.536Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9e/cc/881694085d0b3d8a5fa9eadc1321a49fdf7aafdae2a9775011f289c9eadf/clientx-0.12.0.tar.gz", hash = "sha256:9828cfd918a4139d4ece262aae1c14b0be2685040270e88863fc273855e1456f", size = 73132, upload-time = "2026-12-07T14:26:11.155Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/e0/1b1414c83f2d5f1c4bad156bfe70c934e73949ef789cf14d2d01c3661cad/clientx-0.11.0-py3-none-any.whl", hash = "sha256:351ec9310993114440edaaf827768faea4b296fca6d02c9dde65113cb3cfe9bd", size = 83686, upload-time = "2026-12-06T20:41:07.294Z" },
+    { url = "https://files.pythonhosted.org/packages/86/77/0b470ed3edee2dbc9760b0fa59fc72ffc174bedf5f6059a68e180492dd74/clientx-0.12.0-py3-none-any.whl", hash = "sha256:8a09d0525f72ba06fb101825841e27be0148896af2ea0e6160548c17ab76f458", size = 84827, upload-time = "2026-12-07T14:26:09.752Z" },
 ]
 
 [package.optional-dependencies]
@@ -582,8 +582,8 @@ dev = [
 requires-dist = [
     { name = "anyio", specifier = ">=4.10" },
     { name = "click", specifier = ">=8.1" },
-    { name = "clientx", specifier = ">=0.11.0" },
-    { name = "clientx", extras = ["fastmcp"], marker = "extra == 'mcp'", specifier = ">=0.11.0" },
+    { name = "clientx", specifier = ">=0.12.0" },
+    { name = "clientx", extras = ["fastmcp"], marker = "extra == 'mcp'", specifier = ">=0.12.0" },
     { name = "httpx2", specifier = ">=2.17.0" },
     { name = "pydantic", specifier = ">=2.12.5" },
     { name = "python-dotenv", specifier = ">=1.1" },
@@ -592,7 +592,7 @@ provides-extras = ["mcp"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "clientx", extras = ["fastmcp"], specifier = ">=0.11.0" },
+    { name = "clientx", extras = ["fastmcp"], specifier = ">=0.12.0" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-cov", specifier = ">=7.0.0" },
