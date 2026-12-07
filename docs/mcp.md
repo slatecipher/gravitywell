@@ -2,7 +2,7 @@
 
 `gravitywell mcp` serves gravitywell's [AI tools](ai-tools.md) over the [Model Context Protocol](https://modelcontextprotocol.io), so Claude Code, Claude Desktop and other MCP clients can check on and manage a Pi-hole. Ask "why is this site blocked?", "which device is making all these queries?" or "is my Pi-hole healthy?", and the model calls the tools that answer it. With two Pi-holes, ask it to sync them, too.
 
-It serves read-only tools unless you allow more, and only the API areas you choose.
+It serves read-only tools unless you allow more, and only the API areas you choose. It runs on your own machine, launched by the app, or [on a server, in Docker](#on-a-server-in-docker), for every computer on your network.
 
 ## Install
 
@@ -71,6 +71,16 @@ To sync two Pi-holes, add `--access destructive`. To manage the secondary on its
 **Other MCP clients:** have them run `gravitywell mcp` with the same arguments: it speaks MCP over stdio, the default. Or serve it [over HTTP](#http-transport).
 
 Restart the app, or reconnect the server, after changing its options: the tools are chosen when it starts.
+
+## On a server, in Docker
+
+To serve the tools from one machine to the others on your network, such as a home server next to your Pi-hole, use the repository's Docker setup. One command downloads it into a new `gravitywell` folder, saves your Pi-holes, asks for the [access level](#access-levels) and starts it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+```
+
+It runs `gravitywell mcp` [over HTTP](#http-transport) behind [Caddy](https://caddyserver.com), which asks for a bearer token, since the HTTP transport has none, and prints the `claude mcp add` command that connects Claude Code to it. [Running gravitywell in Docker](../docker/README.md) covers setting it up by hand, upgrades, and security.
 
 ## Access levels
 
@@ -164,7 +174,7 @@ Give it a host, a port or both, and it fills in the part left out from `127.0.0.
 
 An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
 
-To serve it to other machines, put it behind a proxy that checks a token. The repository's [`docker/`](../docker/README.md) folder does that with Docker Compose: gravitywell behind Caddy, which asks for a bearer token, with `gravitywell setup` run in a container to save the Pi-holes.
+To serve it to other machines, put it behind a proxy that checks a token, as the [Docker setup](#on-a-server-in-docker) does.
 
 ## How it behaves
 

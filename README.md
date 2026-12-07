@@ -23,7 +23,7 @@ gravitywell is a typed Python client for [Pi-hole](https://pi-hole.net)'s v6 RES
 
 It handles the session for you, so you can get straight to work: pause blocking for five minutes, add an allow rule, or pull the last hour of blocked queries from one device. Answers come back as Pydantic models your editor can autocomplete.
 
-It's built for AI agents too. Its methods double as tools with descriptions written for a model, and the insights tools answer questions like "why is this domain blocked?" in a single call. `gravitywell-mcp` serves them to Claude and other MCP clients, read-only unless you allow more.
+It's built for AI agents too. Its methods double as tools with descriptions written for a model, and the insights tools answer questions like "why is this domain blocked?" in a single call. `gravitywell mcp` serves them to Claude and other MCP clients, read-only unless you allow more, on your own machine or, in Docker, on a server for your whole network.
 
 ## Install
 
@@ -92,6 +92,16 @@ claude mcp add --scope user pihole -- \
 
 Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps asking for this domain?". It serves read-only tools until you allow more with `--access write` or `--access destructive`, which with a secondary saved also lets it sync the two. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop and other MCP clients, and choosing which tools to serve.
 
+### On a server, in Docker
+
+To run the server on one machine for every computer on your network, such as a home server next to your Pi-hole, use the [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md). One command downloads it, saves your Pi-holes and starts it, with gravitywell behind [Caddy](https://caddyserver.com), which asks for a bearer token:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+```
+
+It prints the `claude mcp add` command that connects Claude Code to it. [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) covers what the script does, access levels, upgrades and security.
+
 ## Features
 
 - **The whole API.** Blocking, domain rules, lists, groups and clients, search, statistics, activity history, the query log, settings, DHCP, the network, diagnosis, logs, actions, sessions, and Teleporter backups.
@@ -100,7 +110,7 @@ Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods, built on httpx2.
 - **AI tools.** Every endpoint is also a tool for a model, with descriptions written for one, JSON Schemas, safety hints, and errors it can act on. The insights tools answer common questions in one call: why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **Replicas.** `replicate()` copies a primary Pi-hole's groups, lists, domain rules and clients, and its DNS settings, to a secondary, keeping the secondary's own passwords and network settings.
-- **An MCP server.** `gravitywell mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose.
+- **An MCP server.** `gravitywell mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose: on your machine, or over HTTP from a [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) that asks for a token.
 - **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads, `gravitywell mcp` serves and `gravitywell replicate` keeps in step.
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, hand a model the session or the password hashes, or let a misspelled setting slip past silently, as Pi-hole would.
 
@@ -114,6 +124,7 @@ Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps
 - [Health and maintenance](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md): health checks, logs, actions, the network, sessions, and backups.
 - [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md) and [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
 - [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md) and the [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md).
+- [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md): the MCP server on a server, over HTTP behind a bearer token, set up with one command.
 - [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md): every method, the endpoint it calls, and how its tool is marked.
 
 ## Compatibility
