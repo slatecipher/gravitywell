@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- gravitywell needs ClientX 0.12.0 or later, up from 0.11.0. On it, the errors the AI tools and the MCP server send a model no longer include the value of an argument that fails validation, and a client's `repr` hides the username in its base URL as well as the password.
+
 ## [0.6.0] - 2026-12-06
 
 ### Changed
