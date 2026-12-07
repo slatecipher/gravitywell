@@ -118,9 +118,10 @@ rules, clients and DNS settings, and restarts its FTL.
 | Change the Pi-holes or a password | `docker compose run --rm setup`, then `docker compose restart gravitywell` |
 | Upgrade gravitywell | `docker compose build --pull --no-cache gravitywell && docker compose up -d` |
 | Pin a version | add `--build-arg GRAVITYWELL_VERSION=X.Y.Z` to the build |
+| Check the version | `docker compose exec gravitywell pip show gravitywell clientx` |
 | Rotate the token | regenerate `token.env`, `docker compose up -d --force-recreate caddy`, update the client |
 
-gravitywell is pre-1.0, so an upgrade can change its tools.
+An upgrade installs the latest release on PyPI: right after a release, PyPI can still serve the one before for a few minutes, so pin the new version to be sure. gravitywell is pre-1.0, so an upgrade can change its tools.
 
 ## Security
 

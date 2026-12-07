@@ -17,6 +17,7 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 
 - [AI tools](ai-tools.md): gravitywell's endpoints as tools a model can call, their safety hints, the insights tools, and what stays out of a model's reach.
 - [MCP server](mcp.md): `gravitywell mcp`, for Claude Code, Claude Desktop and other MCP clients: setup, two Pi-holes, access levels and areas.
+- [Running gravitywell in Docker](../docker/README.md): the MCP server on a server for your network, over HTTP behind a bearer token, set up with one command; upgrades and security.
 
 ## Reference
 
