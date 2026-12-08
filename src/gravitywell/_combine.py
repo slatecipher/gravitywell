@@ -169,7 +169,7 @@ def _combine(
                 blocking=replies.blocking,
                 messages=replies.messages.count,
                 updates=component_updates(replies.versions),
-                uptime=replies.ftl.ftl.uptime,
+                ftl_uptime_ms=replies.ftl.ftl.uptime,
             )
             for host, replies in answered
         ],
@@ -188,7 +188,7 @@ def combine_stats(*apis: PiHole) -> CombinedStats:
     works out the share blocked from the sums. It counts active clients by IP
     address across the Pi-holes, so a device that uses both counts once, and
     keeps what doesn't add up for each Pi-hole: its summary, blocking status,
-    messages, updates and uptime. A Pi-hole that doesn't answer is left out,
+    messages, updates and FTL uptime. A Pi-hole that doesn't answer is left out,
     and listed in `failed`; each takes 7 requests.
 
     Args:

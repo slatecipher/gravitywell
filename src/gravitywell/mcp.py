@@ -101,7 +101,7 @@ blocked or how many devices are active: devices may use either Pi-hole, and the 
 other statistics tools see this one only. It adds up the queries and their \
 10-minute history, works out the share blocked from the sums, and counts each \
 device once by IP address, though it used both. `piholes` holds each Pi-hole's \
-own summary, blocking status, messages, updates and uptime, this Pi-hole first; \
+own summary, blocking status, messages, updates and FTL uptime in milliseconds, this Pi-hole first; \
 a Pi-hole that didn't answer is in `failed` instead, and the totals leave it \
 out. It changes nothing.\
 """

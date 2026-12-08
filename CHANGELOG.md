@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `PiHoleStats.uptime`, from `combine_stats()` and `acombine_stats()`, is now `ftl_uptime_ms`, so the name says what it measures and its unit, still FTL's uptime in milliseconds. The `insights_combined_stats` tool's results carry the new name: Claude Code shows a model a tool's results without the descriptions of their fields, and a model read `uptime` as the machine's, in seconds.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

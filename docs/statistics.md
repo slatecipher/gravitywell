@@ -53,7 +53,7 @@ with ExitStack() as stack:
 print(f"{stats.queries.total:,} queries, {stats.queries.percent_blocked:.1f}% blocked")
 print(f"{stats.active_clients} devices, blocking {'on' if stats.blocking else 'off somewhere'}")
 for pihole in stats.piholes:
-    hours = pihole.uptime / 3_600_000  # FTL's uptime is in milliseconds.
+    hours = pihole.ftl_uptime_ms / 3_600_000
     print(f"{pihole.host}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
 for failure in stats.failed:
     print(f"{failure.host}: {failure.error}")
@@ -67,10 +67,10 @@ It counts each thing the way it can be counted:
 | `active_clients` | The devices that queried any of the Pi-holes, each counted once by IP address, though most use both: adding up the Pi-holes' counts would count them twice. Each Pi-hole's own `127.0.0.1` and `::1` count for it. `None` if a Pi-hole's privacy level hides its clients. |
 | `history` | The 10-minute slots of `api.history.activity()`, added up slot by slot: Pi-hole aligns them to the clock, so the Pi-holes' slots match. |
 | `blocking` | `True` only if every Pi-hole that answered is blocking. |
-| `piholes` | What doesn't add up, for each Pi-hole that answered, in the order given: its `host`, `summary`, `blocking` status, diagnosis `messages`, available `updates`, and FTL's `uptime`, in milliseconds. |
+| `piholes` | What doesn't add up, for each Pi-hole that answered, in the order given: its `host`, `summary`, `blocking` status, diagnosis `messages`, available `updates`, and `ftl_uptime_ms`, FTL's uptime in milliseconds. |
 | `failed` | Each Pi-hole that didn't answer, with its `host` and the `error`, such as `It couldn't be reached (ConnectError).` The other fields leave it out. If none answered, `combine_stats()` raises the first one's error. |
 
-Unique domains and the top lists aren't combined. The API counts domains for each Pi-hole, so a domain both saw would count twice, and a top list stops at `count`: a domain tenth on one Pi-hole and eleventh on the other would get only one Pi-hole's share. Each Pi-hole takes 7 requests, and FTL's `uptime` tells whether one just restarted: for a while after a start, such as after `replicate()`, it's still reading the last 24 hours back from its database, so its counts are low.
+Unique domains and the top lists aren't combined. The API counts domains for each Pi-hole, so a domain both saw would count twice, and a top list stops at `count`: a domain tenth on one Pi-hole and eleventh on the other would get only one Pi-hole's share. Each Pi-hole takes 7 requests, and `ftl_uptime_ms` tells whether one just restarted: for a while after a start, such as after `replicate()`, it's still reading the last 24 hours back from its database, so its counts are low.
 
 ## Activity over time
 

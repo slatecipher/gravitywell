@@ -32,7 +32,7 @@ class PiHoleStats(BaseModel):
     blocking: BlockingResponse
     messages: int = Field(description="Problems the Pi-hole reports: its diagnosis messages.")
     updates: list[ComponentUpdate] = Field(description="Its components with a newer release available.")
-    uptime: float = Field(
+    ftl_uptime_ms: float = Field(
         description="Milliseconds since its FTL started. For a while after a start, FTL is still reading the last 24 "
         "hours back from its database, so its counts are low."
     )
