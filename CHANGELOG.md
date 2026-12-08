@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-07
+
 ### Fixed
 
 - `PiHoleStats.uptime`, from `combine_stats()` and `acombine_stats()`, is now `ftl_uptime_ms`, so the name says what it measures and its unit, still FTL's uptime in milliseconds. The `insights_combined_stats` tool's results carry the new name: Claude Code shows a model a tool's results without the descriptions of their fields, and a model read `uptime` as the machine's, in seconds.
@@ -113,7 +115,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.clients`, the clients the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and the groups they're in: `list()`, `get()`, `add()` (one or several, reporting which were saved), `update()`, `delete()`, `batch.delete()`, and `suggestions()` for devices seen but not configured yet (`/api/clients`).
 - `gravitywell.PIHOLE_VERSIONS`, the Pi-hole release gravitywell was modeled on and tested against: core v6.6, web v6.6.1 and FTL v6.9, keyed by component as `api.info.version()` names them.
 
-[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/slatecipher/gravitywell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/slatecipher/gravitywell/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/slatecipher/gravitywell/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/slatecipher/gravitywell/compare/v0.5.0...v0.6.0
