@@ -15,7 +15,7 @@ import gravitywell._cli.mcp
 from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._cli import cli
 from gravitywell.mcp import Access, create_server
-from gravitywell.models import GravityUpdate, ReplicationReport
+from gravitywell.models import CombinedQueries, CombinedStats, GravityUpdate, ReplicationReport
 
 BASE_URL = "http://pi.hole"
 SECONDARY_URL = "http://secondary.lan"
@@ -32,6 +32,14 @@ REPORT = ReplicationReport(
     changed=["dns.upstreams"],
     skipped=[],
     gravity=GravityUpdate(output="  [✓] Done.\n", succeeded=True),
+)
+COMBINED = CombinedStats(
+    queries=CombinedQueries(total=400, blocked=50, percent_blocked=12.5, forwarded=340, cached=10, frequency=1.0),
+    active_clients=6,
+    history=[],
+    blocking=True,
+    piholes=[],
+    failed=[],
 )
 
 
@@ -234,6 +242,62 @@ async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
             await client.call_tool("replicate_to_secondary", {})
 
     assert str(raised.value) == message
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("secondary", "areas", "combines"),
+    [
+        pytest.param(True, None, True, id="secondary"),
+        pytest.param(True, ["insights"], True, id="its area chosen"),
+        pytest.param(False, None, False, id="no secondary"),
+        pytest.param(True, ["stats"], False, id="its area left out"),
+    ],
+)
+async def test_the_combined_stats_tool_needs_a_secondary_and_is_read_only(
+    secondary: bool, areas: list[str] | None, combines: bool
+) -> None:
+    server = create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL) if secondary else None, areas=areas)
+    tools = await served(server)
+
+    assert ("insights_combined_stats" in tools) is combines
+    assert ("insights_combined_stats" in (server.instructions or "")) is combines
+    if combines:
+        assert tools["insights_combined_stats"] == (True, False)
+
+
+@pytest.mark.anyio
+async def test_the_combined_stats_tool_combines_the_server_s_pi_hole_and_the_secondary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[AsyncPiHole, ...]] = []
+
+    async def acombine_stats(*apis: AsyncPiHole) -> CombinedStats:
+        calls.append(apis)
+        return COMBINED
+
+    monkeypatch.setattr("gravitywell.mcp.acombine_stats", acombine_stats)
+    api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
+    async with Client(create_server(api, secondary=secondary)) as client:
+        result = await client.call_tool("insights_combined_stats", {})
+
+    assert calls == [(api, secondary)]
+    assert result.structured_content == COMBINED.model_dump(mode="json")
+
+
+@pytest.mark.anyio
+async def test_the_combined_stats_tool_says_why_when_neither_answers_without_a_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def acombine_stats(*_: AsyncPiHole) -> CombinedStats:
+        raise httpx2.ConnectError("refused", request=httpx2.Request("GET", f"{BASE_URL}/api/stats/summary"))
+
+    monkeypatch.setattr("gravitywell.mcp.acombine_stats", acombine_stats)
+    async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL))) as client:
+        with pytest.raises(ToolError) as raised:
+            await client.call_tool("insights_combined_stats", {})
+
+    assert str(raised.value) == "Neither Pi-hole answered: the primary couldn't be reached (ConnectError)."
 
 
 # `gravitywell mcp`

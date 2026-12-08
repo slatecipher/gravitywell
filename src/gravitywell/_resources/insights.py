@@ -185,7 +185,7 @@ def _system_findings(padd: PaddResponse) -> list[str]:
     return findings
 
 
-def _updates(versions: VersionResponse) -> list[ComponentUpdate]:
+def component_updates(versions: VersionResponse) -> list[ComponentUpdate]:
     components: tuple[tuple[Literal["core", "web", "ftl"], ComponentVersion], ...] = (
         ("core", versions.version.core),
         ("web", versions.version.web),
@@ -212,7 +212,7 @@ def _check_health(
     urgent_lists, later_lists = _list_findings(problem_lists)
     count = len(messages.messages)
     reported = [f"The Pi-hole reported {count} problem{'' if count == 1 else 's'}, in `messages`."] if count else []
-    updates = _updates(versions)
+    updates = component_updates(versions)
     findings = [
         *_blocking_findings(blocking, padd.gravity_size),
         *urgent_lists,

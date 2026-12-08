@@ -109,6 +109,7 @@ It prints the `claude mcp add` command that connects Claude Code to it. [Running
 - **Sessions handled.** One login per client, shared by concurrent requests, renewed once when it expires, sent in a header rather than the URL, and logged out on close.
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods, built on httpx2.
 - **AI tools.** Every endpoint is also a tool for a model, with descriptions written for one, JSON Schemas, safety hints, and errors it can act on. The insights tools answer common questions in one call: why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
+- **Several Pi-holes.** `combine_stats()` combines two Pi-holes' statistics as one network's, counting a device that uses both once, and the MCP server offers it to a model.
 - **Replicas.** `replicate()` copies a primary Pi-hole's groups, lists, domain rules and clients, and its DNS settings, to a secondary, keeping the secondary's own passwords and network settings.
 - **An MCP server.** `gravitywell mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose: on your machine, or over HTTP from a [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) that asks for a token.
 - **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads, `gravitywell mcp` serves and `gravitywell replicate` keeps in step.

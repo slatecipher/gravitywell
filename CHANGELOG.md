@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `gravitywell.combine_stats()` and `acombine_stats()`, which combine the last 24 hours' statistics of several Pi-holes as one network's. They add up the queries and their 10-minute history, work out the share blocked from the sums rather than averaging it, and count active clients once by IP address across the Pi-holes, as a device that uses two Pi-holes would otherwise count twice. Each Pi-hole's summary, blocking status, messages, updates and uptime stay its own, and a Pi-hole that doesn't answer is left out and listed in `failed`. They return a `CombinedStats`, with the new models `CombinedQueries`, `PiHoleStats` and `PiHoleFailure`. See [Several Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#several-pi-holes). Thanks to [piholedisplay](https://github.com/Cerbrus/piholedisplay), an e-paper display for Pi-hole, whose totals across Pi-holes inspired it.
+- The MCP server's read-only `insights_combined_stats` tool, in the `insights` area, so a model asked about the network's activity combines both Pi-holes. `gravitywell mcp` serves it for the saved primary when a secondary is saved, at every access level, and `create_server()` when given a `secondary=` client. See [Two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#two-pi-holes).
+
 ## [0.6.1] - 2026-12-07
 
 ### Security

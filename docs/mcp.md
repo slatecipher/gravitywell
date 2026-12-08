@@ -30,7 +30,9 @@ uvx gravitywell setup
 
 ### Two Pi-holes
 
-Serving the primary with a secondary saved, and `--access destructive`, the server adds `replicate_to_secondary`, which [copies](connecting.md#replicas) the primary's groups, lists, domain rules and clients, and its DNS settings, to the secondary. It copies once, when called: make changes through the primary, then ask the model to sync the Pi-holes, each time. The secondary keeps its own passwords, web server, DHCP and network settings. `gravitywell replicate` does the same from the command line, without a model, such as from cron.
+Serving the primary with a secondary saved, the server adds `insights_combined_stats`, which [combines](statistics.md#several-pi-holes) both Pi-holes' statistics of the last 24 hours, so a model asked how much the network blocked, or how many devices it has, doesn't answer from one Pi-hole's share, or count a device that uses both twice. It's read-only, so every access level serves it.
+
+With `--access destructive`, the server also adds `replicate_to_secondary`, which [copies](connecting.md#replicas) the primary's groups, lists, domain rules and clients, and its DNS settings, to the secondary. It copies once, when called: make changes through the primary, then ask the model to sync the Pi-holes, each time. The secondary keeps its own passwords, web server, DHCP and network settings. `gravitywell replicate` does the same from the command line, without a model, such as from cron.
 
 ### The environment
 
@@ -128,7 +130,7 @@ Every area:
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
 | `info` | Versions, the machine's resources and sensors, FTL's state, diagnosis messages. |
-| `insights` | `insights_explain_domain`, `insights_explain_client` and `insights_check_health`, which answer in one call what takes several. |
+| `insights` | `insights_explain_domain`, `insights_explain_client` and `insights_check_health`, which answer in one call what takes several, and `insights_combined_stats` with a secondary saved. |
 | `lists` | Blocklists and allowlists. |
 | `logs` | The DNS resolver's, FTL's and the web server's logs. |
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces, routes and gateway. |
@@ -179,7 +181,7 @@ To serve it to other machines, put it behind a proxy that checks a token, as the
 ## How it behaves
 
 - It logs in to each Pi-hole on the first tool call that needs it, reuses that session, and logs out when it stops.
-- Its instructions tell the model what a Pi-hole is, to start with `insights_check_health` for health and `padd_summary` for activity, to use `insights_explain_domain` and `insights_explain_client` for the questions they answer, that times are in UTC, and with `replicate_to_secondary`, to make changes through the primary and sync when asked.
+- Its instructions tell the model what a Pi-hole is, to start with `insights_check_health` for health and `padd_summary` for activity, to use `insights_explain_domain` and `insights_explain_client` for the questions they answer, that times are in UTC, with a secondary, to use `insights_combined_stats` for the network's activity, and with `replicate_to_secondary`, to make changes through the primary and sync when asked.
 - A tool that fails returns an error the model can read and act on, such as the setting to turn on after a `403`. Errors never include the session or the password.
 
 ## Building your own server
@@ -207,4 +209,4 @@ if __name__ == "__main__":
     server.run()  # stdio; the server logs out of the Pi-hole when it stops
 ```
 
-It takes an `AsyncPiHole`, and the same choices as the command: `areas`, and `access`, an `Access`: `Access.READ` (the default), `Access.WRITE` or `Access.DESTRUCTIVE`. `Access` is a `StrEnum`, so its value, such as `"write"`, works too. An unknown area or access level raises a `ValueError` that lists them. Pass `secondary=`, another `AsyncPiHole`, to add `replicate_to_secondary` with `Access.DESTRUCTIVE`. The server closes the clients, logging out, when it stops.
+It takes an `AsyncPiHole`, and the same choices as the command: `areas`, and `access`, an `Access`: `Access.READ` (the default), `Access.WRITE` or `Access.DESTRUCTIVE`. `Access` is a `StrEnum`, so its value, such as `"write"`, works too. An unknown area or access level raises a `ValueError` that lists them. Pass `secondary=`, another `AsyncPiHole`, to add `insights_combined_stats`, and `replicate_to_secondary` with `Access.DESTRUCTIVE`. The server closes the clients, logging out, when it stops.
