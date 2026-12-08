@@ -181,7 +181,7 @@ def test_each_pi_hole_keeps_what_doesn_t_add_up(route: Route) -> None:
     primary, secondary = stats.piholes
     assert (primary.host, secondary.host) == ("primary.lan", "192.168.1.3")
     assert (primary.summary.queries.total, secondary.summary.queries.total) == (100, 300)
-    assert (primary.messages, primary.uptime, primary.blocking.blocking) == (2, 925.3, "enabled")
+    assert (primary.messages, primary.ftl_uptime_ms, primary.blocking.blocking) == (2, 925.3, "enabled")
     assert primary.updates == []
     assert [(update.component, update.installed, update.available) for update in secondary.updates] == [
         ("ftl", "v6.3", "v6.4")

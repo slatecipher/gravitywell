@@ -13,7 +13,7 @@ with ExitStack() as stack:
 print(f"{stats.queries.total:,} queries, {stats.queries.percent_blocked:.1f}% blocked")
 print(f"{stats.active_clients} devices, blocking {'on' if stats.blocking else 'off somewhere'}")
 for pihole in stats.piholes:
-    hours = pihole.uptime / 3_600_000  # FTL's uptime is in milliseconds.
+    hours = pihole.ftl_uptime_ms / 3_600_000
     print(f"{pihole.host}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
 for failure in stats.failed:
     print(f"{failure.host}: {failure.error}")
