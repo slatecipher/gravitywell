@@ -198,16 +198,11 @@ def mcp_command(
         raise click.ClickException(_NO_EXTRA) from error
     _validate_env_options(from_env, env_file)
     pi_holes = _load(from_env, env_file)
-
-    configs: dict[Literal["primary", "secondary"], PiHoleConfig | None] = {
-        "primary": pi_holes.primary,
-        "secondary": pi_holes.secondary,
-    }
-    served = configs[pihole]
+    served = pi_holes.secondary if pihole == "secondary" else pi_holes.primary
     if served is None:
         raise click.UsageError(_NO_SECONDARY)
     # The secondary served alone has no Pi-hole to replicate onto.
-    replica = None if pihole == "secondary" else configs["secondary"]
+    replica = None if pihole == "secondary" else pi_holes.secondary
 
     api = async_pi_hole(served)
     secondary = None if replica is None else async_pi_hole(replica)
