@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `PiHoleAuth` logs in at `/api/auth` without the query string of the request that started the login. Before, when the first request had query parameters, such as `top_domains`, the login was sent to `/api/auth` with them, and so was the logout.
+
 ## [0.7.1] - 2026-12-07
 
 ### Fixed

@@ -115,7 +115,8 @@ class PiHoleAuth(Auth):
         # Requests made in an auth flow skip the client's default headers.
         user_agent = request.headers.get("User-Agent")
         headers = {"User-Agent": user_agent} if user_agent is not None else None
-        login_url = request.url.copy_with(path=_AUTH_PATH)
+        # A path starting with / replaces the request's path and query.
+        login_url = request.url.join(_AUTH_PATH)
         password = self._password if isinstance(self._password, str) else self._password()
         return Request("POST", login_url, json={"password": password}, headers=headers)
 

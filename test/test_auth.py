@@ -86,6 +86,14 @@ def test_the_first_request_logs_in_and_sends_the_session() -> None:
     assert login.headers["User-Agent"].startswith("gravitywell/")
 
 
+def test_the_login_goes_to_the_auth_path_without_the_requests_query() -> None:
+    fake = FakePiHole()
+
+    client(fake).get("/api/info/version", params={"count": 10})
+
+    assert str(fake.sent[0].url) == f"{BASE_URL}/api/auth"
+
+
 def test_later_requests_reuse_the_session() -> None:
     fake = FakePiHole()
     api = client(fake)
