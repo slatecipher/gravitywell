@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Tokens for the MCP server over HTTP. `gravitywell token add NAME --access LEVEL [--areas LIST]` saves a token, each with its own access level and areas, and prints it once; `gravitywell token list` and `gravitywell token remove` manage them. With tokens saved, `gravitywell mcp --http` refuses a request without one (`401`), offers each token only the tools its level and areas allow, and logs each tool call with the token's name, so one server can give people different access without a proxy in front. `tokens.toml`, next to the saved Pi-holes, holds each token's SHA-256 hash, never the token. `--access` and `--areas` cap every token. `create_server()` takes the tokens as `tokens=`, and `gravitywell.config.load_tokens()` loads them, as `TokenConfig`s. See [Tokens](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#tokens).
+
 ## [0.7.2] - 2026-12-11
 
 ### Fixed

@@ -167,9 +167,9 @@ def save_config(primary: SavedPiHole, secondary: SavedPiHole | None = None) -> N
     pi_holes = dict(_named(primary, secondary))
     # The passwords first, so config.toml never names a Pi-hole without one.
     for name, pi_hole in pi_holes.items():
-        _write_private(env_file(directory, name), f"{_PASSWORD_VARIABLE}={_env_value(pi_hole.password)}\n")
+        write_private(env_file(directory, name), f"{_PASSWORD_VARIABLE}={_env_value(pi_hole.password)}\n")
     sections = "".join(_section(name, pi_hole) for name, pi_hole in pi_holes.items())
-    _write_private(directory / CONFIG_FILE, _HEADER + sections)
+    write_private(directory / CONFIG_FILE, _HEADER + sections)
     if secondary is None:
         env_file(directory, "secondary").unlink(missing_ok=True)
 
@@ -237,11 +237,11 @@ def _section(name: PiHoleName, pi_hole: SavedPiHole) -> str:
     if isinstance(pi_hole.verify, bool):
         verify = "true" if pi_hole.verify else "false"
     else:
-        verify = _toml_string(str(pi_hole.verify))
-    return f"\n[{name}]\nurl = {_toml_string(pi_hole.url)}\nverify = {verify}\n"
+        verify = toml_string(str(pi_hole.verify))
+    return f"\n[{name}]\nurl = {toml_string(pi_hole.url)}\nverify = {verify}\n"
 
 
-def _toml_string(value: str) -> str:
+def toml_string(value: str) -> str:
     # JSON's escapes are TOML's, but for DEL, which TOML wants escaped too.
     # Characters past U+FFFF stay as they are: JSON's ASCII-only output would
     # escape them as surrogate pairs, which TOML refuses.
@@ -255,7 +255,7 @@ def _env_value(value: str) -> str:
     return f"'{escaped}'"
 
 
-def _write_private(path: Path, text: str) -> None:
+def write_private(path: Path, text: str) -> None:
     """Write a file only its owner can read, replacing `path` in one step.
 
     It writes a new file, created with those permissions, and renames it over

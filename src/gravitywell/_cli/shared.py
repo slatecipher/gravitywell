@@ -30,6 +30,13 @@ def load_saved[T](load: Callable[[], T], nothing_saved: str = NOTHING_SAVED) -> 
         raise click.ClickException(str(error)) from error
 
 
+def split_areas(ctx: click.Context, param: click.Parameter, value: str | None) -> list[str] | None:
+    """Read a comma-separated `--areas`."""
+    if value is None:
+        return None
+    return [area.strip() for area in value.split(",") if area.strip()]
+
+
 def pi_hole(config: PiHoleConfig) -> PiHole:
     return PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify)
 
