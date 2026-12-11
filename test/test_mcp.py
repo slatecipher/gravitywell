@@ -329,9 +329,7 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
         clients[-1].update(url=url, verify=kwargs["verify"])
         return AsyncPiHole(url, **kwargs)
 
-    monkeypatch.setattr("gravitywell._cli.mcp.AsyncPiHole", async_pi_hole)
     monkeypatch.setattr("gravitywell._cli.shared.AsyncPiHole", async_pi_hole)
-    monkeypatch.setattr("gravitywell._cli.mcp.PiHoleAuth", pi_hole_auth)
     monkeypatch.setattr("gravitywell._cli.shared.PiHoleAuth", pi_hole_auth)
     return clients
 
@@ -378,6 +376,16 @@ def test_pihole_serves_the_saved_secondary_alone(
     assert created == [{"url": "https://secondary.lan", "password": "secondary-password", "verify": False}]
     [(server, _)] = runs
     assert "replicate_to_secondary" not in (server.instructions or "")
+
+
+def test_pihole_secondary_needs_a_saved_secondary(
+    write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    write_config(PRIMARY, primary="primary-password")
+
+    result = mcp("--pihole", "secondary")
+
+    assert (result.exit_code, "No secondary is saved" in result.output, created, runs) == (2, True, [], [])
 
 
 @pytest.mark.parametrize(

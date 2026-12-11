@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Literal
 
 import click
+from click.core import ParameterSource
 from dotenv import load_dotenv
 
-from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._cli.shared import async_pi_hole, load_saved
 from gravitywell._config import is_valid_url, ssl_context
-from gravitywell.config import load_config, load_configs
+from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_configs
 
 # The values of `gravitywell.mcp.Access`, which this module can't import until
 # it runs. Click 8.1 can't make choices of an enum's.
@@ -26,6 +26,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 _BAD_ADDRESS = "Give [HOST][:PORT], such as 127.0.0.1:8000, 127.0.0.1, :8000, 8000 or [::1]:8000."
 _NOTHING_SAVED = "No Pi-hole is saved: save one with `gravitywell setup`, or serve the one PIHOLE_URL names with --env."
+_NO_SECONDARY = "No secondary is saved: save one with `gravitywell setup`."
 _NO_EXTRA = 'gravitywell mcp needs the mcp extra: pip install "gravitywell[mcp]".'
 _HTTP_WARNING = (
     "gravitywell mcp: warning: the HTTP transport has no authentication. Anyone who can reach {host}:{port} can use "
@@ -100,8 +101,8 @@ def _verify(value: str) -> ssl.SSLContext | bool:
         raise click.UsageError(f"PIHOLE_VERIFY: can't read {error.filename}: {error.strerror}.") from error
 
 
-def _from_environment() -> AsyncPiHole:
-    """Build a client for the Pi-hole `PIHOLE_URL` names."""
+def _from_environment() -> PiHoleConfig:
+    """Read the Pi-hole `PIHOLE_URL` names, and its password and CA check."""
     url = os.environ.get("PIHOLE_URL")
     if url is None:
         raise click.UsageError("Set PIHOLE_URL to the Pi-hole's URL, such as http://pi.hole.")
@@ -110,34 +111,35 @@ def _from_environment() -> AsyncPiHole:
     password = os.environ.get("PIHOLE_PASSWORD")
     if password is None:
         raise click.UsageError("Set PIHOLE_PASSWORD to the Pi-hole's application password.")
-    return AsyncPiHole(url, auth=PiHoleAuth(password), verify=_verify(os.environ.get("PIHOLE_VERIFY", "")))
+    return PiHoleConfig(url, password, _verify(os.environ.get("PIHOLE_VERIFY", "")))
 
 
-def _clients(
-    pihole: Literal["primary", "secondary"] | None, from_env: bool, env_file: str | None
-) -> tuple[AsyncPiHole, AsyncPiHole | None]:
-    """Build the client to serve, and the secondary to replicate it onto."""
+def _validate_env_options(from_env: bool, env_file: str | None) -> None:
+    """Raise `UsageError` if --pihole comes with --env or --env-file."""
+    given_pihole = click.get_current_context().get_parameter_source("pihole") is ParameterSource.COMMANDLINE
+    if given_pihole and (from_env or env_file is not None):
+        given = "--env-file" if env_file is not None else "--env"
+        raise click.UsageError(f"--pihole serves a saved Pi-hole: leave out {given}.")
+
+
+def _load(from_env: bool, env_file: str | None) -> PiHoleConfigs:
+    """Load the Pi-hole the environment names, or else the saved ones."""
+    if env_file is not None:
+        # Values as written, without `${...}` expansion, so a password
+        # with a `$` in it stays intact. Variables already set win.
+        load_dotenv(env_file, override=False, interpolate=False)
     if from_env or env_file is not None:
-        if pihole is not None:
-            given = "--env-file" if env_file is not None else "--env"
-            raise click.UsageError(f"--pihole serves a saved Pi-hole: leave out {given}.")
-        if env_file is not None:
-            # Values as written, without `${...}` expansion, so a password
-            # with a `$` in it stays intact. Variables already set win.
-            load_dotenv(env_file, override=False, interpolate=False)
-        return _from_environment(), None
-    if pihole == "secondary":
-        return async_pi_hole(load_saved(lambda: load_config("secondary"), _NOTHING_SAVED)), None
-    pi_holes = load_saved(load_configs, _NOTHING_SAVED)
-    secondary = None if pi_holes.secondary is None else async_pi_hole(pi_holes.secondary)
-    return async_pi_hole(pi_holes.primary), secondary
+        return PiHoleConfigs(_from_environment(), None)
+    return load_saved(load_configs, _NOTHING_SAVED)
 
 
 @click.command(name="mcp")
 @click.option(
     "--pihole",
     type=click.Choice(["primary", "secondary"]),
-    help="The saved Pi-hole to serve: the primary by default, which can replicate onto a saved secondary.",
+    default="primary",
+    show_default=True,
+    help="The saved Pi-hole to serve. The primary can replicate onto a saved secondary.",
 )
 @click.option(
     "--env",
@@ -172,7 +174,7 @@ def _clients(
     "9000 or 0.0.0.0:9000. It has no authentication.",
 )
 def mcp_command(
-    pihole: Literal["primary", "secondary"] | None,
+    pihole: Literal["primary", "secondary"],
     from_env: bool,
     env_file: str | None,
     access: Literal["read", "write", "destructive"],
@@ -194,8 +196,21 @@ def mcp_command(
         if (error.name or "").startswith("gravitywell"):
             raise
         raise click.ClickException(_NO_EXTRA) from error
+    _validate_env_options(from_env, env_file)
+    pi_holes = _load(from_env, env_file)
 
-    api, secondary = _clients(pihole, from_env, env_file)
+    configs: dict[Literal["primary", "secondary"], PiHoleConfig | None] = {
+        "primary": pi_holes.primary,
+        "secondary": pi_holes.secondary,
+    }
+    served = configs[pihole]
+    if served is None:
+        raise click.UsageError(_NO_SECONDARY)
+    # The secondary served alone has no Pi-hole to replicate onto.
+    replica = None if pihole == "secondary" else configs["secondary"]
+
+    api = async_pi_hole(served)
+    secondary = None if replica is None else async_pi_hole(replica)
     try:
         server = create_server(api, secondary=secondary, areas=areas, access=Access(access))
     except ValueError as error:
