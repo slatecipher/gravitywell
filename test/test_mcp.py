@@ -191,7 +191,7 @@ async def test_the_replicate_tool_replicates_the_server_s_pi_hole_onto_the_secon
         calls.append((primary, secondary, update_gravity))
         return REPORT
 
-    monkeypatch.setattr("gravitywell.mcp.areplicate", areplicate)
+    monkeypatch.setattr("gravitywell._pair.areplicate", areplicate)
     api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
     async with Client(create_server(api, secondary=secondary, access=Access.DESTRUCTIVE)) as client:
         result = await client.call_tool("replicate_to_secondary", {"update_gravity": False})
@@ -241,7 +241,7 @@ async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
     async def areplicate(*_: object, **__: object) -> ReplicationReport:
         raise error
 
-    monkeypatch.setattr("gravitywell.mcp.areplicate", areplicate)
+    monkeypatch.setattr("gravitywell._pair.areplicate", areplicate)
     async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL), access=Access.DESTRUCTIVE)) as client:
         with pytest.raises(ToolError) as raised:
             await client.call_tool("replicate_to_secondary", {})
@@ -281,7 +281,7 @@ async def test_the_combined_stats_tool_combines_the_server_s_pi_hole_and_the_sec
         calls.append(apis)
         return COMBINED
 
-    monkeypatch.setattr("gravitywell.mcp.acombine_stats", acombine_stats)
+    monkeypatch.setattr("gravitywell._pair.acombine_stats", acombine_stats)
     api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
     async with Client(create_server(api, secondary=secondary)) as client:
         result = await client.call_tool("insights_combined_stats", {})
@@ -297,7 +297,7 @@ async def test_the_combined_stats_tool_says_why_when_neither_answers_without_a_u
     async def acombine_stats(*_: AsyncPiHole) -> CombinedStats:
         raise httpx2.ConnectError("refused", request=httpx2.Request("GET", f"{BASE_URL}/api/stats/summary"))
 
-    monkeypatch.setattr("gravitywell.mcp.acombine_stats", acombine_stats)
+    monkeypatch.setattr("gravitywell._pair.acombine_stats", acombine_stats)
     async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL))) as client:
         with pytest.raises(ToolError) as raised:
             await client.call_tool("insights_combined_stats", {})
