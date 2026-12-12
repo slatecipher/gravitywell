@@ -72,7 +72,7 @@ with PiHole(config.url, auth=auth, verify=config.verify) as api:
 - Rather than save the Pi-hole, you can give the client its URL and password yourself, such as from an environment variable: `PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))`. [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md) covers both.
 - The client logs in on its first request, reuses that session, and logs out when the `with` block ends: a Pi-hole allows only a few sessions at a time.
 - Each method returns a Pydantic model of the Pi-hole's answer, which your editor and type checker know field by field.
-- A `4xx` or `5xx` answer raises `httpx2.HTTPStatusError`, with the Pi-hole's reason in its response.
+- A `4xx` or `5xx` answer raises `clientx.StatusError`, an `httpx2.HTTPStatusError`, with the Pi-hole's reason in its `body`.
 - For async code, use `AsyncPiHole` and `await` each method, as [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md) explains.
 
 ## Use it from Claude

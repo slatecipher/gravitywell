@@ -1,10 +1,10 @@
 # Errors
 
-gravitywell raises the errors of the libraries it's built on: httpx2 for requests, ClientX for arguments it refuses, and Pydantic for data that doesn't fit a model.
+gravitywell raises the errors of the libraries it's built on: ClientX for the Pi-hole's errors and for arguments it refuses, httpx2 for requests that fail, and Pydantic for data that doesn't fit a model.
 
 | Error | When |
 |---|---|
-| `httpx2.HTTPStatusError` | The Pi-hole answered with a `4xx` or `5xx` status, including a failed login. `error.response` holds its answer. |
+| `clientx.StatusError` | The Pi-hole answered with a `4xx` or `5xx` status, including a failed login. `error.response` holds its answer, and `error.body` the Pi-hole's explanation, [below](#the-pi-holes-errors). It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError` catches it too. |
 | `httpx2.RequestError` | The Pi-hole couldn't be reached: a connection refused, a name that doesn't resolve, a certificate that isn't trusted (`httpx2.ConnectError`), or a timeout (`httpx2.TimeoutException`). |
 | `clientx.ArgumentError` | gravitywell refused a call before sending anything: an argument that doesn't fit its type, or one of the [checks below](#arguments-gravitywell-refuses). It's a `ValueError`, and its message says why. |
 | `pydantic.ValidationError` | An argument model is invalid, such as a `TimeRange` without a timezone, or the Pi-hole's answer doesn't fit its model, which can happen with a Pi-hole release that changed it. |
@@ -12,25 +12,26 @@ gravitywell raises the errors of the libraries it's built on: httpx2 for request
 
 ## The Pi-hole's errors
 
-The Pi-hole explains each error in its answer's body, as `{"error": {"key": ..., "message": ..., "hint": ...}}`:
+The Pi-hole explains each error in its answer's body, as `{"error": {"key": ..., "message": ..., "hint": ...}}`, which the error's `body` holds as an `ErrorResponse`, from `gravitywell.models`. A failed login is the exception: a wrong password's `body` is a `SessionResponse`, whose `session.message` is `password incorrect`. A body that's neither, such as a proxy's error page, leaves `body` as `None`.
 
 <!-- docs_src/errors/handling.py -->
 ```python
 import os
 
 import httpx2
-from clientx import ArgumentError
+from clientx import ArgumentError, StatusError
 from gravitywell import PiHole, PiHoleAuth
+from gravitywell.models import ErrorResponse
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
     try:
         api.config.add_dns_record("192.168.1.10", "nas.lan")
-    except httpx2.HTTPStatusError as error:
+    except StatusError as error:
         if error.response.status_code == 403:
             print("Turn on webserver.api.app_sudo to change settings with an application password.")
-        else:
+        elif isinstance(error.body, ErrorResponse):
             # Pi-hole's reason, such as a record that exists already.
-            print(error.response.json()["error"]["message"])
+            print(error.body.error.message)
     except httpx2.RequestError as error:
         print(f"Couldn't reach the Pi-hole: {error}")
 

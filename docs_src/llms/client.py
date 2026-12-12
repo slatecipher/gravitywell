@@ -1,9 +1,9 @@
 import os
 from datetime import UTC, datetime, timedelta
 
-import httpx2
+from clientx import StatusError
 from gravitywell import PiHole, PiHoleAuth
-from gravitywell.models import TimeRange
+from gravitywell.models import ErrorResponse, TimeRange
 
 # One client, with an application password from the environment.
 # Leaving the `with` block logs out.
@@ -23,8 +23,9 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print(added.processed.errors[0].error)
     print(api.insights.explain_domain("ads.example.com").rules)
 
-    # A 4xx or 5xx raises httpx2.HTTPStatusError, with the Pi-hole's reason in the body.
+    # A 4xx or 5xx raises clientx.StatusError, with the Pi-hole's reason in its body.
     try:
         api.config.add_dns_record("192.168.1.10", "nas.lan")
-    except httpx2.HTTPStatusError as error:
-        print(error.response.status_code, error.response.json()["error"]["message"])
+    except StatusError as error:
+        if isinstance(error.body, ErrorResponse):
+            print(error.response.status_code, error.body.error.message)

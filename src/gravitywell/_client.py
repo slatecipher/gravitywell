@@ -28,6 +28,7 @@ from gravitywell._resources.search import AsyncSearch, Search
 from gravitywell._resources.stats import AsyncStats, Stats
 from gravitywell._resources.teleporter import AsyncTeleporter, Teleporter
 from gravitywell._version import __version__
+from gravitywell.models import ErrorResponse
 
 # httpx2's `__exit__` doesn't call `close()`, nor `__aexit__` `aclose()`, so
 # the clients override all four to log out of a `PiHoleAuth` session.
@@ -53,7 +54,9 @@ class _BasePiHole[TransportT: BaseTransport | AsyncBaseTransport]:
         replies into Pydantic models. Its attributes group the endpoints by
         API area, such as `api.info`, and each endpoint returns a model of its
         whole response body, from `gravitywell.models`. A 4xx or 5xx response
-        raises `httpx2.HTTPStatusError`.
+        raises `clientx.StatusError`, an `httpx2.HTTPStatusError`, whose
+        `body` is the Pi-hole's `ErrorResponse`, or `None` for a body that
+        isn't one, such as a proxy's.
 
         It's an `httpx2.Client`, or an `httpx2.AsyncClient` for `AsyncPiHole`,
         built with ClientX. It logs in on its first request and reuses that
@@ -81,7 +84,7 @@ class _BasePiHole[TransportT: BaseTransport | AsyncBaseTransport]:
         cast("Any", super()).__init__(base_url, auth=auth, verify=verify, transport=transport)
 
 
-class PiHole(_BasePiHole[BaseTransport], ClientX, user_agent=f"gravitywell/{__version__}"):
+class PiHole(_BasePiHole[BaseTransport], ClientX, user_agent=f"gravitywell/{__version__}", error_model=ErrorResponse):
     """A client for a Pi-hole's v6 REST API.
 
     Closing the client logs out of its session.
@@ -130,7 +133,9 @@ class PiHole(_BasePiHole[BaseTransport], ClientX, user_agent=f"gravitywell/{__ve
             self.auth.log_out(self)
 
 
-class AsyncPiHole(_BasePiHole[AsyncBaseTransport], AsyncClientX, user_agent=f"gravitywell/{__version__}"):
+class AsyncPiHole(
+    _BasePiHole[AsyncBaseTransport], AsyncClientX, user_agent=f"gravitywell/{__version__}", error_model=ErrorResponse
+):
     """The async version of `PiHole`."""
 
     insights = AsyncInsights()

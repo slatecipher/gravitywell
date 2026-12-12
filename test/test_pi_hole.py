@@ -3,10 +3,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from clientx import ArgumentError
+from clientx import ArgumentError, StatusError
 
 import gravitywell
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
+from gravitywell.models import ErrorDetail, ErrorResponse
 
 type Serve = Callable[[object], httpx2.MockTransport]
 
@@ -47,3 +48,25 @@ def test_an_argument_that_doesnt_fit_its_type_is_refused_before_sending(
             call(api)
     assert caught.value.parameter == parameter
     assert sent == []
+
+
+FORBIDDEN = {"error": {"key": "forbidden", "message": "Unable to change configuration", "hint": None}, "took": 0.0001}
+FORBIDDEN_RESPONSE = ErrorResponse(
+    error=ErrorDetail(key="forbidden", message="Unable to change configuration", hint=None), took=0.0001
+)
+
+
+def test_an_error_s_body_is_the_pi_hole_s_error_response(serve: Serve) -> None:
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(httpx2.Response(403, json=FORBIDDEN))) as api:
+        with pytest.raises(StatusError) as caught:
+            api.dns.set_blocking(blocking=False)
+    assert caught.value.body == FORBIDDEN_RESPONSE
+
+
+@pytest.mark.anyio
+async def test_an_async_error_s_body_is_the_pi_hole_s_error_response(serve: Serve) -> None:
+    transport = serve(httpx2.Response(403, json=FORBIDDEN))
+    async with AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=transport) as api:
+        with pytest.raises(StatusError) as caught:
+            await api.dns.set_blocking(blocking=False)
+    assert caught.value.body == FORBIDDEN_RESPONSE
