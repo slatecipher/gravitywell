@@ -24,9 +24,9 @@ A complete script:
 import os
 from datetime import UTC, datetime, timedelta
 
-import httpx2
+from clientx import StatusError
 from gravitywell import PiHole, PiHoleAuth
-from gravitywell.models import TimeRange
+from gravitywell.models import ErrorResponse, TimeRange
 
 # One client, with an application password from the environment.
 # Leaving the `with` block logs out.
@@ -46,11 +46,12 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print(added.processed.errors[0].error)
     print(api.insights.explain_domain("ads.example.com").rules)
 
-    # A 4xx or 5xx raises httpx2.HTTPStatusError, with the Pi-hole's reason in the body.
+    # A 4xx or 5xx raises clientx.StatusError, with the Pi-hole's reason in its body.
     try:
         api.config.add_dns_record("192.168.1.10", "nas.lan")
-    except httpx2.HTTPStatusError as error:
-        print(error.response.status_code, error.response.json()["error"]["message"])
+    except StatusError as error:
+        if isinstance(error.body, ErrorResponse):
+            print(error.response.status_code, error.body.error.message)
 ```
 
 - Clients: `PiHole(base_url, *, auth, verify=True, transport=None)`, an `httpx2.Client`, and `AsyncPiHole` with the same arguments, an `httpx2.AsyncClient`, whose methods are `async def` with the same names. `verify` takes an `ssl.SSLContext` that trusts the Pi-hole's certificate authority (`/etc/pihole/tls_ca.crt` on the Pi-hole) or `False`. Python 3.13+ refuses the certificate authority a Pi-hole creates, which has no key usage extension, unless the context clears it: `context.verify_flags &= ~ssl.VERIFY_X509_STRICT`. gravitywell's own CA file settings (`load_config()`'s `verify`, `gravitywell mcp`'s `PIHOLE_VERIFY`) never clear it. A Teleporter export streams: `for chunk in api.teleporter.export()`, or `async for chunk in await api.teleporter.export()`.
@@ -61,7 +62,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 - Settings: `config.settings(key)` reads a topic or a dotted key with Pi-hole's description of each; `config.update({"dotted.key": value})` changes several, all or none. Both cover only the `dns`, `dhcp`, `ntp`, `resolver`, `database` and `debug` topics, `misc.privacylevel` and `webserver.api.excludeClients`, `excludeDomains` and `maxHistory`; other keys raise `ArgumentError`. Local DNS and CNAME records, upstreams, reverse servers and static leases have their own methods. CNAME, upstream, reverse server and static lease changes restart FTL, pausing DNS for a second or two.
 - The query log: `queries.log()` filters by `time_range`, `domain`, `client_ip`, `client_name`, `upstream` (exact, or with `*` wildcards; `upstream="blocklist"` for every blocked query), `query_type`, `status`, `reply` and `dnssec`; `disk=True` reads the query database (91 days by default) rather than the last 24 hours in memory; page with `count` (at most 10,000), `start` and the first page's `cursor`.
 - Times: results' times are `datetime`s in UTC. `TimeRange(start=..., until=now)` goes to Pi-hole as Unix seconds.
-- Errors: `httpx2.HTTPStatusError` for a 4xx or 5xx (the Pi-hole's reason is `error.response.json()["error"]["message"]`), `httpx2.RequestError` for connection errors and timeouts, `clientx.ArgumentError` (a `ValueError`, with `.parameter`) when gravitywell refuses a call before sending anything, including any argument that doesn't fit its type (ClientX 0.7 checks every call, leniently), `pydantic.ValidationError` for an invalid argument model or an answer that doesn't fit its model.
+- Errors: `clientx.StatusError`, an `httpx2.HTTPStatusError`, for a 4xx or 5xx: `error.body` is the Pi-hole's `ErrorResponse` (`error.body.error.key`, `message`, `hint`), or for a wrong password at login a `SessionResponse` (`session.message` is `password incorrect`), or `None` for a body that's neither; `httpx2.RequestError` for connection errors and timeouts, `clientx.ArgumentError` (a `ValueError`, with `.parameter`) when gravitywell refuses a call before sending anything, including any argument that doesn't fit its type (ClientX 0.7 checks every call, leniently), `pydantic.ValidationError` for an invalid argument model or an answer that doesn't fit its model.
 - AI tools: `from clientx.tools import list_tools`; `list_tools(api)` returns one `Tool` per method, named `<area>_<method>` (`stats_summary`, `stats_database_summary`, `insights_check_health`), with `description`, `input_schema`, `output_schema`, `tags` (the area), `call(arguments)` (`await acall(arguments)` on `AsyncPiHole`), and the hints `read_only`, `destructive` (deletes, overwrites, restarts or flushes; `False` means it only adds) and `idempotent`. A failed call raises `clientx.tools.ToolError`, whose message is for the model and never holds the session. Teleporter export and restore aren't tools.
 - Commands (`gravitywell`, in the core package; `python -m gravitywell` too): `gravitywell setup` saves the Pi-holes; `gravitywell replicate [--no-gravity]` copies the saved primary's rules, lists and settings to the saved secondary, once, and prints what it copied; `gravitywell mcp` (needs the `mcp` extra; `uvx --from "gravitywell[mcp]" gravitywell mcp`) serves the AI tools over MCP. There is no `gravitywell-mcp` command, `--url`, `--verify`, `--allow-writes`, `--allow-destructive`, `--transport`, `--host` or `--port` anymore.
 - MCP server: `gravitywell mcp` serves the saved primary (`load_configs()`), or `--pihole secondary` the saved secondary, ignoring the environment; `--env` serves the Pi-hole `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` name instead, and `--env-file FILE` reads them from a `.env` file (variables already set win); `--pihole` with `--env` or `--env-file` is an error. `--access read` (default) serves the read-only tools, `--access write` adds the tools that only add, `--access destructive` adds every tool. When serving the saved primary with a secondary saved, it adds the read-only `insights_combined_stats` (area `insights`; calls `acombine_stats()`), and with `--access destructive`, `replicate_to_secondary` (area `replicate`; calls `areplicate()`), so a model can sync the Pi-holes when asked. `--areas stats,queries,insights` keeps only those areas (docs/mcp.md suggests sets: `insights,padd,stats,queries,info` for monitoring, `insights,search,domains,lists,dns` for blocking and allowing sites, `insights,config,dhcp,network` for local DNS and DHCP, plus `replicate` with two Pi-holes); stdio by default, `--http [HOST][:PORT]` serves over HTTP at `/mcp` (`--http` alone: `127.0.0.1:8000`; a host or port alone fills in the other, so `--http 9000` is `127.0.0.1:9000` and `--http 0.0.0.0` is port 8000; IPv6 in brackets, `[::1]:9000`), with no authentication; to serve other machines, the Docker setup (`docker/`, installed with `curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh`) runs it behind Caddy, which asks for a bearer token. `gravitywell.mcp.create_server(api: AsyncPiHole, *, secondary: AsyncPiHole | None = None, areas=None, access: Access = Access.READ)` returns the FastMCP server; `from gravitywell.mcp import Access`, a `StrEnum` of `READ`, `WRITE` and `DESTRUCTIVE` (values `"read"`, `"write"`, `"destructive"`, which work too).

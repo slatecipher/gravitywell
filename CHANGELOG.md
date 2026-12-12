@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A Pi-hole's error answer is decoded into `ErrorResponse`, from `gravitywell.models`, with `error.key`, `error.message` and `error.hint`: a `clientx.StatusError` holds it in `body`, so `error.body.error.message` gives the Pi-hole's reason. A wrong password at login gives a `SessionResponse` instead, whose new `session.message` is `password incorrect`. A body that's neither, such as a proxy's, leaves `body` as `None`.
+
 ### Fixed
 
 - A failed login raises `clientx.StatusError`, as a failed request does, so `except clientx.StatusError` catches it too. Before, `PiHoleAuth` raised httpx2's plain `HTTPStatusError`. `StatusError` is an `httpx2.HTTPStatusError`, so code that catches that still catches a failed login. gravitywell requires ClientX 0.16.0 (`clientx>=0.16.0`), for its `raise_for_status()`.

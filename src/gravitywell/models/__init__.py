@@ -19,7 +19,14 @@ from gravitywell.models._auth import (
     SessionResponse,
     SessionTls,
 )
-from gravitywell.models._base import BaseResponse, ProcessedItem, ProcessedItems, ProcessingError
+from gravitywell.models._base import (
+    BaseResponse,
+    ErrorDetail,
+    ErrorResponse,
+    ProcessedItem,
+    ProcessedItems,
+    ProcessingError,
+)
 from gravitywell.models._clients import (
     ChangedClientsResponse,
     ClientKey,
@@ -193,6 +200,8 @@ __all__ = [
     "SessionTls",
     # gravitywell.models._base
     "BaseResponse",
+    "ErrorDetail",
+    "ErrorResponse",
     "ProcessedItem",
     "ProcessedItems",
     "ProcessingError",

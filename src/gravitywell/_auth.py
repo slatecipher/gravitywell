@@ -9,7 +9,7 @@ import anyio
 from clientx import raise_for_status
 from httpx2 import URL, AsyncClient, Auth, Client, HTTPError, Request, Response
 
-from gravitywell.models import Session, SessionResponse
+from gravitywell.models import ErrorResponse, Session, SessionResponse
 
 _SID_HEADER = "X-FTL-SID"
 # A request is sent once, and once more after a 401 with a new login.
@@ -40,7 +40,9 @@ class PiHoleAuth(Auth):
     Concurrent requests share one login, since a Pi-hole allows only a few
     sessions at a time. A failed login raises `clientx.StatusError`, an
     `httpx2.HTTPStatusError`, with the login's response, as a failed request
-    does. The clients log out when they close.
+    does. Its `body` is a `SessionResponse` for a wrong password, whose
+    `session.message` says so, and an `ErrorResponse` for other errors, such
+    as too many logins. The clients log out when they close.
 
     Use an application password, which Pi-hole's settings create. Two-factor
     authentication isn't supported. To read the password at each login, such
@@ -125,7 +127,8 @@ class PiHoleAuth(Auth):
 
 def _login_from(response: Response) -> _Login:
     """Read the session, raising `StatusError` for a failed login."""
-    raise_for_status(response)
+    # FTL answers a wrong password with a session body, not its error body.
+    raise_for_status(response, error_model=ErrorResponse | SessionResponse)
     body = SessionResponse.model_validate_json(response.content)
     return _Login(body.session, response.request.url)
 
