@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed login raises `clientx.StatusError`, as a failed request does, so `except clientx.StatusError` catches it too. Before, `PiHoleAuth` raised httpx2's plain `HTTPStatusError`. `StatusError` is an `httpx2.HTTPStatusError`, so code that catches that still catches a failed login. gravitywell requires ClientX 0.16.0 (`clientx>=0.16.0`), for its `raise_for_status()`.
+
 ## [0.7.2] - 2026-12-11
 
 ### Fixed
