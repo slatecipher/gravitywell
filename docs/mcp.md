@@ -82,7 +82,7 @@ To serve the tools from one machine to the others on your network, such as a hom
 curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 ```
 
-It runs `gravitywell mcp` [over HTTP](#http-transport) behind [Caddy](https://caddyserver.com), which asks for a bearer token, since the HTTP transport has none, and prints the `claude mcp add` command that connects Claude Code to it. [Running gravitywell in Docker](../docker/README.md) covers setting it up by hand, upgrades, and security.
+It runs `gravitywell mcp` [over HTTP](#http-transport) behind [Caddy](https://caddyserver.com), which asks for a bearer token, and prints the `claude mcp add` command that connects Claude Code to it. [Running gravitywell in Docker](../docker/README.md) covers setting it up by hand, upgrades, and security.
 
 ## Access levels
 
@@ -150,9 +150,9 @@ The [API reference](reference.md) lists each area's tools.
 | `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](#saved-pi-holes) to serve. The primary can [replicate](#two-pi-holes) onto the secondary. Not with `--env` or `--env-file`. |
 | `--env` | | Serves the Pi-hole [the environment](#the-environment) names, rather than a saved one. |
 | `--env-file FILE` | | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
-| `--access read\|write\|destructive` | `read` | What the tools may do: see [Access levels](#access-levels). |
-| `--areas LIST` | every area | The [areas](#areas) to serve, comma-separated. |
-| `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#http-transport), rather than over stdio, at `127.0.0.1:8000`, or the host or port given in its place. |
+| `--access read\|write\|destructive` | `read` | What the tools may do: see [Access levels](#access-levels). With [tokens](#tokens), the most any token gets, and each token's own level by default. |
+| `--areas LIST` | every area | The [areas](#areas) to serve, comma-separated. With [tokens](#tokens), the most any token gets. |
+| `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#http-transport), rather than over stdio, at `127.0.0.1:8000`, or the host or port given in its place. With [tokens](#tokens) saved, it requires one. |
 
 `python -m gravitywell mcp` runs the same command.
 
@@ -174,9 +174,38 @@ Give it a host, a port or both, and it fills in the part left out from `127.0.0.
 | `0.0.0.0:9000` | every address, on port `9000` |
 | `[::1]` or `[::1]:9000` | IPv6: `::1`, on port `8000` or `9000` |
 
-An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default. For any other address, it prints a warning.
+An IPv6 address goes in brackets, as in a URL: without them, its colons would read as a port's, so `--http ::1` is refused. Without [tokens](#tokens), the HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it, with the tools it serves. Keep it on `127.0.0.1`, the default, or save a token. For any other address without tokens, it prints a warning.
 
-To serve it to other machines, put it behind a proxy that checks a token, as the [Docker setup](#on-a-server-in-docker) does.
+To serve it to other machines, save a token for each person or app, or put it behind a proxy that checks one, as the [Docker setup](#on-a-server-in-docker) does.
+
+## Tokens
+
+With tokens saved, `gravitywell mcp --http` refuses a request without one, answering `401`, and offers each token only the tools its access level and areas allow. One server can then give one person every tool and another only the statistics. `gravitywell token` manages them, in the core package:
+
+```bash
+gravitywell token add alice --access destructive
+gravitywell token add guest --access read --areas insights,stats
+gravitywell token list
+gravitywell token remove guest
+```
+
+`token add` prints the new token once, alone on standard output, so `TOKEN=$(gravitywell token add guest)` captures it: copy it into the MCP client then, as it isn't shown again. The name, up to 64 letters, digits, `-` and `_`, appears in the server's log with each tool call. `--access` is `read` by default, and `--areas` every area. To change a token's access, remove it and add it again.
+
+A client sends its token in a header. For Claude Code:
+
+```bash
+claude mcp add --transport http pihole http://192.168.1.10:8000/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+How it behaves:
+
+- The tokens are saved in `tokens.toml`, in the same folder as the [saved Pi-holes](#saved-pi-holes), readable only by you. It holds each token's name, access level, areas and SHA-256 hash, never the token itself.
+- A running server reads the tokens when it starts: restart it after adding or removing one.
+- `--access` and `--areas` cap every token: `gravitywell mcp --http 0.0.0.0 --access write` serves no destructive tool, whatever the tokens allow. Left out, each token's own level and areas apply.
+- Removing the last token leaves `tokens.toml` empty, and the server then refuses every request, rather than serving without tokens. Delete the file to serve without them again.
+- Tokens apply only over HTTP: over stdio, the app that launches the server is the only client.
+- Plain HTTP sends the token unencrypted: on a network you don't trust, put the server behind HTTPS or a VPN.
 
 ## How it behaves
 
@@ -210,3 +239,5 @@ if __name__ == "__main__":
 ```
 
 It takes an `AsyncPiHole`, and the same choices as the command: `areas`, and `access`, an `Access`: `Access.READ` (the default), `Access.WRITE` or `Access.DESTRUCTIVE`. `Access` is a `StrEnum`, so its value, such as `"write"`, works too. An unknown area or access level raises a `ValueError` that lists them. Pass `secondary=`, another `AsyncPiHole`, to add `insights_combined_stats`, and `replicate_to_secondary` with `Access.DESTRUCTIVE`. The server closes the clients, logging out, when it stops.
+
+Pass `tokens=` to require [tokens](#tokens) over HTTP: `gravitywell.config.load_tokens()` loads the saved ones, as `TokenConfig`s, and raises `FileNotFoundError` when none were ever saved. `access` and `areas` then cap every token, so pass `access=Access.DESTRUCTIVE` for a token's destructive level to apply. An empty list refuses every request. FastMCP's in-memory `Client(server)` sends no token, so it sees no tools.

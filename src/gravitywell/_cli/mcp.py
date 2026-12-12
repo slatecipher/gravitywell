@@ -14,13 +14,13 @@ import click
 from click.core import ParameterSource
 from dotenv import load_dotenv
 
-from gravitywell._cli.shared import async_pi_hole, load_saved
-from gravitywell._config import is_valid_url, ssl_context
+from gravitywell._areas import known_areas
+from gravitywell._cli.shared import async_pi_hole, load_saved, split_areas
+from gravitywell._cli.tokens import load_saved_tokens
+from gravitywell._config import default_dir, is_valid_url, ssl_context
+from gravitywell._tokens import ACCESS_LEVELS, TOKENS_FILE, TokenConfig
 from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_configs
 
-# The values of `gravitywell.mcp.Access`, which this module can't import until
-# it runs. Click 8.1 can't make choices of an enum's.
-ACCESS_LEVELS = ("read", "write", "destructive")
 # Where `--http` serves, without an address or a part of one.
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -29,15 +29,14 @@ _NOTHING_SAVED = "No Pi-hole is saved: save one with `gravitywell setup`, or ser
 _NO_SECONDARY = "No secondary is saved: save one with `gravitywell setup`."
 _NO_EXTRA = 'gravitywell mcp needs the mcp extra: pip install "gravitywell[mcp]".'
 _HTTP_WARNING = (
-    "gravitywell mcp: warning: the HTTP transport has no authentication. Anyone who can reach {host}:{port} can use "
-    "the Pi-hole with this server's tools."
+    "gravitywell mcp: warning: the HTTP transport has no authentication without tokens. Anyone who can reach "
+    "{host}:{port} can use the Pi-hole with this server's tools. Add a token with gravitywell token add."
 )
-
-
-def _areas(ctx: click.Context, param: click.Parameter, value: str | None) -> list[str] | None:
-    if value is None:
-        return None
-    return [area.strip() for area in value.split(",") if area.strip()]
+_TOKENS = "gravitywell mcp: requiring one of the {count} tokens saved in {file}."
+_NO_TOKENS = (
+    "gravitywell mcp: warning: {file} holds no token, so the server refuses every request. Add one with gravitywell "
+    "token add, or delete the file to serve without tokens."
+)
 
 
 def _address(ctx: click.Context, param: click.Parameter, value: str | None) -> tuple[str, int] | None:
@@ -158,10 +157,14 @@ def _load(from_env: bool, env_file: str | None) -> PiHoleConfigs:
     default="read",
     show_default=True,
     help="What the tools may do: read changes nothing, write also adds, such as rules and lists, and destructive "
-    "allows every tool, including those that delete, overwrite or restart, and replicate_to_secondary.",
+    "allows every tool, including those that delete, overwrite or restart, and replicate_to_secondary. With tokens, "
+    "the most any token gets: each token's own by default.",
 )
 @click.option(
-    "--areas", callback=_areas, help="Comma-separated API areas to serve, such as stats,queries,dns. All by default."
+    "--areas",
+    callback=split_areas,
+    help="Comma-separated API areas to serve, such as stats,queries,dns. All by default. With tokens, the most any "
+    "token gets.",
 )
 @click.option(
     "--http",
@@ -171,7 +174,8 @@ def _load(from_env: bool, env_file: str | None) -> PiHoleConfigs:
     callback=_address,
     metavar="[HOST][:PORT]",
     help=f"Serve over HTTP rather than stdio, at {DEFAULT_HOST}:{DEFAULT_PORT} or the part of it given, such as "
-    "9000 or 0.0.0.0:9000. It has no authentication.",
+    "9000 or 0.0.0.0:9000. With tokens saved (gravitywell token), it requires one; without, it has no "
+    "authentication.",
 )
 def mcp_command(
     pihole: Literal["primary", "secondary"],
@@ -188,7 +192,9 @@ def mcp_command(
     password: the password is never an option, to keep it out of process
     listings. It serves only read-only tools unless --access allows more.
     Serving the saved primary with --access destructive, it adds
-    replicate_to_secondary when a secondary is saved. It needs the mcp extra.
+    replicate_to_secondary when a secondary is saved. Over HTTP, with tokens
+    saved by gravitywell token add, it requires one, and offers each the tools
+    its access level and areas allow. It needs the mcp extra.
     """
     try:
         from gravitywell.mcp import Access, create_server  # noqa: PLC0415 - FastMCP only when the server runs.
@@ -204,10 +210,14 @@ def mcp_command(
     # The secondary served alone has no Pi-hole to replicate onto.
     replica = None if pihole == "secondary" else pi_holes.secondary
 
+    tokens = None if address is None else _tokens()
+    if tokens is not None and click.get_current_context().get_parameter_source("access") is ParameterSource.DEFAULT:
+        # Each token's level applies, unless --access caps them.
+        access = "destructive"
     api = async_pi_hole(served)
     secondary = None if replica is None else async_pi_hole(replica)
     try:
-        server = create_server(api, secondary=secondary, areas=areas, access=Access(access))
+        server = create_server(api, secondary=secondary, areas=areas, access=Access(access), tokens=tokens)
     except ValueError as error:
         raise click.BadParameter(str(error), param_hint="--areas") from error
 
@@ -215,6 +225,28 @@ def mcp_command(
         server.run(transport="stdio", show_banner=False)
         return
     host, port = address
-    if not _is_loopback(host):
+    file = default_dir() / TOKENS_FILE
+    if tokens:
+        click.echo(_TOKENS.format(count=len(tokens), file=file), err=True)
+    elif tokens is not None:
+        click.echo(_NO_TOKENS.format(file=file), err=True)
+    elif not _is_loopback(host):
         click.echo(_HTTP_WARNING.format(host=host, port=port), err=True)
     server.run(transport="http", host=host, port=port, show_banner=False)
+
+
+def _tokens() -> list[TokenConfig] | None:
+    """Load the saved tokens, with an error that names `tokens.toml`.
+
+    A token's unknown area is an error in the file, not in `--areas`.
+    """
+    tokens = load_saved_tokens()
+    known = known_areas()
+    for token in tokens or ():
+        unknown = sorted(set(token.areas or ()) - set(known))
+        if unknown:
+            raise click.ClickException(
+                f"The token for {token.name} in {default_dir() / TOKENS_FILE} has unknown areas: {', '.join(unknown)}. "
+                f"The areas are {', '.join(known)}."
+            )
+    return tokens

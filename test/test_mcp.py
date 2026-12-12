@@ -1,6 +1,8 @@
 import builtins
+import logging
 import sys
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +11,14 @@ import pytest
 from click.testing import CliRunner
 from clientx.tools import list_tools
 from fastmcp import Client, FastMCP
+from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.exceptions import ToolError
 
 import gravitywell._cli.mcp
 from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._cli import cli
+from gravitywell._tokens import hash_token, save_tokens
+from gravitywell.config import TokenConfig
 from gravitywell.mcp import Access, create_server
 from gravitywell.models import CombinedQueries, CombinedStats, GravityUpdate, ReplicationReport
 
@@ -300,6 +305,130 @@ async def test_the_combined_stats_tool_says_why_when_neither_answers_without_a_u
     assert str(raised.value) == "Neither Pi-hole answered: the primary couldn't be reached (ConnectError)."
 
 
+# Tokens
+
+ADMIN = TokenConfig("admin", hash_token("admin-token"), "destructive")
+GUEST = TokenConfig("guest", hash_token("guest-token"), "read", ("dns", "padd"))
+
+
+@asynccontextmanager
+async def over_http(server: FastMCP, token: str | None) -> AsyncGenerator[Client[Any]]:
+    """Connect to `server` over HTTP, in memory, sending `token` if given."""
+    app = server.http_app()
+
+    # FastMCP passes more than MCP's factory protocol names, such as
+    # `follow_redirects`, and recommends `**kwargs`, which the protocol refuses.
+    def factory(**kwargs: Any) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
+
+    transport = StreamableHttpTransport(
+        "http://gravitywell/mcp",
+        auth=token,
+        httpx_client_factory=factory,  # pyright: ignore[reportArgumentType]
+    )
+    async with app.router.lifespan_context(app), Client(transport) as client:
+        yield client
+
+
+async def status_of(server: FastMCP, token: str | None) -> int:
+    """Return the status the server answers an HTTP request with."""
+    app = server.http_app()
+    headers = {} if token is None else {"Authorization": f"Bearer {token}"}
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app)) as http:
+        return (await http.post("http://gravitywell/mcp", json={}, headers=headers)).status_code
+
+
+async def offered(server: FastMCP, token: str) -> set[str]:
+    async with over_http(server, token) as client:
+        return {tool.name for tool in await client.list_tools()}
+
+
+@pytest.mark.anyio
+async def test_a_token_is_offered_only_the_tools_its_level_and_areas_allow() -> None:
+    server = create_server(pi_hole(), access=Access.DESTRUCTIVE, tokens=[ADMIN, GUEST])
+
+    assert await offered(server, "admin-token") == tool_names()
+    assert await offered(server, "guest-token") == {"dns_blocking", "padd_summary"}
+
+
+@pytest.mark.anyio
+async def test_the_server_s_own_tools_are_offered_by_their_level_and_area() -> None:
+    reader = TokenConfig("reader", hash_token("reader-token"), "read", ("insights", "replicate"))
+    server = create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL), access=Access.DESTRUCTIVE, tokens=[reader])
+
+    tools = await offered(server, "reader-token")
+
+    assert "insights_combined_stats" in tools
+    assert "replicate_to_secondary" not in tools
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("token", [None, "wrong-token"], ids=["none", "wrong"])
+async def test_a_request_without_a_saved_token_is_refused(token: str | None) -> None:
+    assert await status_of(create_server(pi_hole(), tokens=[ADMIN]), token) == 401
+
+
+@pytest.mark.anyio
+async def test_no_tokens_refuses_every_request() -> None:
+    assert await status_of(create_server(pi_hole(), tokens=[]), "admin-token") == 401
+
+
+@pytest.mark.anyio
+async def test_a_token_cannot_call_a_tool_it_is_not_offered(serve: Serve, sent: list[httpx2.Request]) -> None:
+    server = create_server(pi_hole(transport=serve({})), access=Access.DESTRUCTIVE, tokens=[GUEST])
+
+    async with over_http(server, "guest-token") as client:
+        with pytest.raises(ToolError, match="dns_set_blocking"):
+            await client.call_tool("dns_set_blocking", {"blocking": False})
+
+    assert sent == []
+
+
+@pytest.mark.anyio
+async def test_access_and_areas_cap_every_token() -> None:
+    server = create_server(pi_hole(), areas=["dns", "domains"], access=Access.WRITE, tokens=[ADMIN])
+
+    assert await offered(server, "admin-token") == {
+        name for name in tool_names(destructive=False) if name.split("_")[0] in ("dns", "domains")
+    }
+
+
+@pytest.mark.anyio
+async def test_each_tool_call_a_token_makes_is_logged_with_its_name(serve: Serve) -> None:
+    body = {"blocking": "enabled", "timer": None, "took": 0.0001}
+    server = create_server(pi_hole(transport=serve(body)), tokens=[GUEST])
+    # FastMCP's loggers don't propagate to the root, where caplog listens.
+    logger = logging.getLogger("fastmcp.gravitywell.mcp")
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler(logging.INFO)
+    handler.emit = records.append  # type: ignore[method-assign]
+    logger.addHandler(handler)
+    try:
+        async with over_http(server, "guest-token") as client:
+            await client.call_tool("dns_blocking", {})
+    finally:
+        logger.removeHandler(handler)
+
+    assert [record.getMessage() for record in records] == ["guest called dns_blocking"]
+
+
+@pytest.mark.parametrize(
+    ("tokens", "message"),
+    [
+        pytest.param([ADMIN, TokenConfig("admin", "0" * 64, "read")], "Two tokens have the same name.", id="name"),
+        pytest.param(
+            [ADMIN, TokenConfig("other", ADMIN.sha256, "read")], "Two tokens have the same sha256.", id="hash"
+        ),
+        pytest.param(
+            [TokenConfig("guest", "0" * 64, "read", ("nope",))], "Unknown areas for the token guest: nope.", id="area"
+        ),
+    ],
+)
+def test_wrong_tokens_are_refused(tokens: list[TokenConfig], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        create_server(pi_hole(), tokens=tokens)
+
+
 # `gravitywell mcp`
 
 
@@ -489,6 +618,85 @@ def test_http_serves_at_an_address_and_warns_when_others_can_reach_it(
     [(_, kwargs)] = runs
     assert kwargs == {"transport": "http", "host": host, "port": port, "show_banner": False}
     assert ("has no authentication" in result.output) is warned
+
+
+@pytest.fixture
+def servers(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Record the access and tokens of each server the command creates."""
+    calls: list[dict[str, Any]] = []
+
+    def create(api: AsyncPiHole, **kwargs: Any) -> FastMCP:
+        calls.append({"access": kwargs["access"], "tokens": kwargs["tokens"]})
+        return create_server(api, **kwargs)
+
+    monkeypatch.setattr("gravitywell.mcp.create_server", create)
+    return calls
+
+
+@pytest.mark.usefixtures("config_dir", "runs")
+def test_with_tokens_saved_http_requires_one_and_each_token_s_level_applies(servers: list[dict[str, Any]]) -> None:
+    save_tokens([ADMIN, GUEST])
+
+    result = mcp("--env", "--http", "0.0.0.0", env=ENV)  # noqa: S104
+
+    assert result.exit_code == 0, result.output
+    assert servers == [{"access": Access.DESTRUCTIVE, "tokens": [ADMIN, GUEST]}]
+    assert "requiring one of the 2 tokens saved in" in result.output
+    assert "has no authentication" not in result.output
+
+
+@pytest.mark.usefixtures("config_dir", "runs")
+def test_access_caps_the_saved_tokens(servers: list[dict[str, Any]]) -> None:
+    save_tokens([ADMIN])
+
+    result = mcp("--env", "--http", "--access", "write", env=ENV)
+
+    assert result.exit_code == 0, result.output
+    assert servers == [{"access": Access.WRITE, "tokens": [ADMIN]}]
+
+
+@pytest.mark.usefixtures("config_dir", "runs")
+def test_stdio_ignores_the_saved_tokens(servers: list[dict[str, Any]]) -> None:
+    save_tokens([ADMIN])
+
+    result = mcp("--env", env=ENV)
+
+    assert result.exit_code == 0, result.output
+    assert servers == [{"access": Access.READ, "tokens": None}]
+
+
+@pytest.mark.usefixtures("config_dir", "runs")
+def test_http_with_a_tokens_file_holding_none_warns_that_it_refuses_every_request(
+    servers: list[dict[str, Any]],
+) -> None:
+    save_tokens([])
+
+    result = mcp("--env", "--http", env=ENV)
+
+    assert result.exit_code == 0, result.output
+    assert servers == [{"access": Access.DESTRUCTIVE, "tokens": []}]
+    assert "holds no token, so the server refuses every request" in result.output
+
+
+@pytest.mark.parametrize(
+    ("toml", "message"),
+    [
+        pytest.param('[guest]\nsha256 = "nope"\naccess = "read"\n', "sha256 in [guest]", id="wrong value"),
+        pytest.param(
+            f'[guest]\nsha256 = "{"0" * 64}"\naccess = "read"\nareas = ["nope"]\n',
+            "The token for guest in",
+            id="unknown area",
+        ),
+    ],
+)
+def test_the_command_reports_saved_tokens_it_cannot_use(
+    config_dir: Path, toml: str, message: str, runs: list[tuple[FastMCP, dict[str, Any]]]
+) -> None:
+    (config_dir / "tokens.toml").write_text(toml, encoding="utf-8")
+
+    result = mcp("--env", "--http", env=ENV)
+
+    assert (result.exit_code, message in result.output, "tokens.toml" in result.output, runs) == (1, True, True, [])
 
 
 def test_the_command_offers_the_server_s_access_levels() -> None:

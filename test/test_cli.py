@@ -15,7 +15,8 @@ from click.testing import CliRunner, Result
 
 from gravitywell import PiHole
 from gravitywell._cli import cli
-from gravitywell.config import PiHoleConfig, load_config
+from gravitywell._tokens import hash_token, save_tokens
+from gravitywell.config import PiHoleConfig, TokenConfig, load_config, load_tokens
 from gravitywell.models import GravityUpdate, ReplicationReport
 
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
@@ -381,6 +382,79 @@ def test_replicate_says_what_went_wrong(
     assert (result.exit_code, message in result.output) == (1, True)
 
 
+def token(*args: str) -> Result:
+    return CliRunner().invoke(cli, ["token", *args])
+
+
+def test_token_add_saves_a_token_s_hash_and_prints_the_token_last() -> None:
+    result = token("add", "guest", "--access", "write", "--areas", "stats, dns,stats")
+
+    assert result.exit_code == 0, result.output
+    # The token is the last line, alone on standard output.
+    printed = result.stdout.splitlines()[-1]
+    assert load_tokens() == [TokenConfig("guest", hash_token(printed), "write", ("stats", "dns"))]
+    assert "write access to stats, dns" in result.output
+
+
+def test_token_add_gives_read_access_to_every_area_by_default() -> None:
+    result = token("add", "guest")
+
+    assert result.exit_code == 0, result.output
+    [saved] = load_tokens()
+    assert (saved.access, saved.areas) == ("read", None)
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        pytest.param(["add", "al ice"], "Use up to 64 letters, digits, - and _.", id="name"),
+        pytest.param(["add", "bob", "--areas", "stats,nope"], "Unknown areas: nope. The areas are", id="area"),
+        pytest.param(["add", "bob", "--areas", ","], "Give at least one area.", id="no area"),
+        pytest.param(["add", "alice"], "A token for alice is saved already", id="taken"),
+        pytest.param(["remove", "bob"], "No token for bob is saved.", id="not saved"),
+    ],
+)
+def test_token_refuses_what_it_cannot_do_and_changes_nothing(args: list[str], message: str) -> None:
+    alice = TokenConfig("alice", hash_token("alice-token"), "read")
+    save_tokens([alice])
+
+    result = token(*args)
+
+    assert (result.exit_code, message in result.output, load_tokens()) == (2, True, [alice])
+
+
+def test_token_list_shows_names_levels_and_areas_never_tokens() -> None:
+    save_tokens(
+        [
+            TokenConfig("alice", hash_token("alice-token"), "destructive"),
+            TokenConfig("guest", hash_token("guest-token"), "read", ("insights", "stats")),
+        ]
+    )
+
+    result = token("list")
+
+    assert result.output == "alice  destructive  every area\nguest  read         insights, stats\n"
+
+
+def test_token_list_says_whether_the_server_needs_a_token() -> None:
+    assert "serves without them" in token("list").output
+
+    save_tokens([])
+
+    assert "refuses every request" in token("list").output
+
+
+def test_token_remove_removes_one_and_warns_when_none_is_left() -> None:
+    save_tokens([TokenConfig("alice", hash_token("a"), "read"), TokenConfig("bob", hash_token("b"), "read")])
+
+    first = token("remove", "alice")
+    last = token("remove", "bob")
+
+    assert (first.exit_code, "refuses every request" in first.output) == (0, False)
+    assert (last.exit_code, "refuses every request" in last.output) == (0, True)
+    assert load_tokens() == []
+
+
 def test_the_gravitywell_script_runs_the_command() -> None:
     [script] = [script for script in entry_points(group="console_scripts") if script.name == "gravitywell"]
 
@@ -397,7 +471,7 @@ def test_python_dash_m_gravitywell_runs_the_command(
         runpy.run_module("gravitywell", run_name="__main__")
 
     assert exit_info.value.code == 0
-    assert {"setup", "replicate", "mcp"} <= set(capsys.readouterr().out.split())
+    assert {"setup", "replicate", "mcp", "token"} <= set(capsys.readouterr().out.split())
 
 
 @pytest.mark.parametrize(
