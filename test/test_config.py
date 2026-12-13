@@ -244,6 +244,19 @@ def test_update_patches_nested_settings_and_returns_their_new_values(serve: Serv
     assert sent[1].content == b'{"config":{"dns":{"dnssec":true},"misc":{"privacylevel":1}}}'
 
 
+def test_update_unchecked_changes_any_setting_in_one_patch_without_reading_first(
+    serve: Serve, sent: list[httpx2.Request]
+) -> None:
+    body = {"config": {"dns": {"port": 5353, "upstreams": ["1.1.1.1"]}}, "took": 0.02}
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(body)) as api:
+        # Keys `update` refuses: a port that stops DNS, and a list with methods.
+        changed = api.config.update_unchecked({"dns.port": 5353, "dns.upstreams": ["1.1.1.1"]})
+
+    assert changed.settings == {"dns.port": 5353, "dns.upstreams": ["1.1.1.1"]}
+    assert [(request.method, request.url.path) for request in sent] == [("PATCH", "/api/config")]
+    assert sent[0].content == b'{"config":{"dns":{"port":5353,"upstreams":["1.1.1.1"]}}}'
+
+
 def test_update_refuses_keys_that_are_not_settings(serve: Serve, sent: list[httpx2.Request]) -> None:
     # A `PATCH` would skip them silently.
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({"config": {"dns": {"dnssec": True}}})) as api:
@@ -393,6 +406,7 @@ async def test_async_settings_methods_send_the_same_requests(serve: Serve, sent:
     async with AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(body)) as api:
         assert [s.key for s in (await api.config.settings("debug")).settings] == ["debug.api"]
         assert (await api.config.update({"dns.dnssec": False})).settings == {"dns.dnssec": False}
+        assert (await api.config.update_unchecked({"dns.dnssec": False})).settings == {"dns.dnssec": False}
         await api.config.add_reverse_server("192.168.1.0/24", "192.168.1.1", "lan")
         await api.config.delete_reverse_server("192.168.1.0/24", "192.168.1.1")
         await api.config.add_static_lease("12:34:56:78:9a:bc", "192.168.1.50", "laptop")
@@ -401,6 +415,7 @@ async def test_async_settings_methods_send_the_same_requests(serve: Serve, sent:
     assert [request.method for request in sent] == [
         "GET",
         "GET",
+        "PATCH",
         "PATCH",
         "PUT",
         "GET",
@@ -411,6 +426,7 @@ async def test_async_settings_methods_send_the_same_requests(serve: Serve, sent:
     ]
 
 
+# `update_unchecked` isn't here: it's for code, never an AI tool.
 def test_ai_tools_mark_only_the_deletes_and_changes_destructive() -> None:
     tools = {tool.name: tool for tool in list_tools(PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD)))}
     config = {name: (tool.read_only, tool.destructive) for name, tool in tools.items() if name.startswith("config")}

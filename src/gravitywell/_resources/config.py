@@ -544,6 +544,29 @@ class Config(Resource, prefix="/config", tags=["config"]):
         _check_settings_exist(self._config_values()["config"], changes)
         return _changed_settings_response(self._patch_values(_nested(changes)), changes)
 
+    def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
+        """Change one or more Pi-hole settings at once, all or none, unchecked.
+
+        It's `update` without its checks, for code that knows the settings,
+        such as `replicate()`: it takes any setting, the lists with methods of
+        their own and `dns.port` included, and doesn't read the config first.
+        Pi-hole answers an invalid value, or a change to a setting an
+        environment variable sets, with an error (400), and then changes
+        nothing, but skips an unknown setting silently. Not an AI tool: a
+        model changes settings with `update`, which refuses those that could
+        stop devices reaching the Pi-hole. With an application password, it
+        answers with an error (403) unless the Pi-hole's
+        `webserver.api.app_sudo` setting is on.
+
+        Args:
+            changes: The new values by dotted key, such as
+                `{"dns.upstreams": ["1.1.1.1"], "dns.dnssec": true}`.
+
+        Returns:
+            The changed settings' new values.
+        """
+        return _changed_settings_response(self._patch_values(_nested(changes)), changes)
+
     @method.get("/dns/revServers", decoder=_decode_reverse_servers)
     def reverse_servers(self) -> ReverseServersResponse:
         """List the reverse servers, formerly called conditional forwarding.
@@ -876,6 +899,29 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         """
         _check_changes(changes)
         _check_settings_exist((await self._config_values())["config"], changes)
+        return _changed_settings_response(await self._patch_values(_nested(changes)), changes)
+
+    async def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
+        """Change one or more Pi-hole settings at once, all or none, unchecked.
+
+        It's `update` without its checks, for code that knows the settings,
+        such as `replicate()`: it takes any setting, the lists with methods of
+        their own and `dns.port` included, and doesn't read the config first.
+        Pi-hole answers an invalid value, or a change to a setting an
+        environment variable sets, with an error (400), and then changes
+        nothing, but skips an unknown setting silently. Not an AI tool: a
+        model changes settings with `update`, which refuses those that could
+        stop devices reaching the Pi-hole. With an application password, it
+        answers with an error (403) unless the Pi-hole's
+        `webserver.api.app_sudo` setting is on.
+
+        Args:
+            changes: The new values by dotted key, such as
+                `{"dns.upstreams": ["1.1.1.1"], "dns.dnssec": true}`.
+
+        Returns:
+            The changed settings' new values.
+        """
         return _changed_settings_response(await self._patch_values(_nested(changes)), changes)
 
     @method.get("/dns/revServers", decoder=_decode_reverse_servers)

@@ -10,17 +10,14 @@ such as the interface DNS listens on.
 
 import time
 from collections.abc import Iterable
-from typing import cast
 
 import anyio
 import httpx2
-from clientx import raise_for_status
 from pydantic import JsonValue
 
 from gravitywell._client import AsyncPiHole, PiHole
 from gravitywell.models import (
     ConfigSetting,
-    ErrorResponse,
     GravityUpdate,
     ReplicationReport,
     RestoreParts,
@@ -67,18 +64,6 @@ def _changes(
         else:
             changes[setting.key] = setting.value
     return changes, skipped
-
-
-def _body(changes: dict[str, JsonValue]) -> dict[str, object]:
-    """Nest dotted keys as a `PATCH /api/config` takes them."""
-    config: dict[str, object] = {}
-    for key, value in changes.items():
-        *groups, name = key.split(".")
-        node = config
-        for group in groups:
-            node = cast("dict[str, object]", node.setdefault(group, {}))
-        node[name] = value
-    return {"config": config}
 
 
 def _report(
@@ -174,7 +159,7 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
     gravity = secondary.action.update_gravity() if update_gravity else None
     # Last, as a change that restarts FTL would interrupt the gravity update.
     if changes:
-        raise_for_status(secondary.request("PATCH", "config", json=_body(changes)), error_model=ErrorResponse)
+        secondary.config.update_unchecked(changes)
     return _report(restored, changes, skipped, gravity)
 
 
@@ -205,5 +190,5 @@ async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gra
     await _await_restart(secondary, uptime)
     gravity = await secondary.action.update_gravity() if update_gravity else None
     if changes:
-        raise_for_status(await secondary.request("PATCH", "config", json=_body(changes)), error_model=ErrorResponse)
+        await secondary.config.update_unchecked(changes)
     return _report(restored, changes, skipped, gravity)

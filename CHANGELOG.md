@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `api.config.update_unchecked(changes)`, sync and async: `update()` without its checks, for code that knows the settings it changes. It takes any setting, the lists with methods of their own and `dns.port` included, in one `PATCH`, all or none, without reading the config first. It's not an AI tool. See [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md).
 - A Pi-hole's error answer is decoded into `ErrorResponse`, from `gravitywell.models`, with `error.key`, `error.message` and `error.hint`: a `clientx.StatusError` holds it in `body`, so `error.body.error.message` gives the Pi-hole's reason. A wrong password at login gives a `SessionResponse` instead, whose new `session.message` is `password incorrect`. A body that's neither, such as a proxy's, leaves `body` as `None`.
 - `gravitywell.config.load_config()` takes `directory=`, the folder to read the saved Pi-holes from, in place of the default one.
 - `gravitywell --config DIR` reads and saves the Pi-holes' `config.toml` and `credentials.toml` in `DIR` itself, for every subcommand: `gravitywell --config DIR setup`, `gravitywell --config DIR mcp`.
@@ -44,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `replicate()` and `areplicate()` raise `clientx.StatusError` when the secondary refuses the change of settings, with the Pi-hole's reason decoded in `error.body`, as every other request does. Before, that one request raised httpx2's plain `HTTPStatusError`, without `body`.
+- `replicate()` and `areplicate()` change the secondary's settings with `update_unchecked()`, so a refused change raises `clientx.StatusError` with the Pi-hole's reason decoded in `error.body`, as every other request does. Before, that one raw request raised httpx2's plain `HTTPStatusError`, without `body`.
 - A failed login raises `clientx.StatusError`, as a failed request does, so `except clientx.StatusError` catches it too. Before, `PiHoleAuth` raised httpx2's plain `HTTPStatusError`. `StatusError` is an `httpx2.HTTPStatusError`, so code that catches that still catches a failed login. gravitywell requires ClientX 0.16.0 (`clientx>=0.16.0`), for its `raise_for_status()`.
 
 ## [0.7.2] - 2026-12-11

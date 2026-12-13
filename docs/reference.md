@@ -176,6 +176,7 @@ Local DNS and CNAME records, upstream servers, reverse servers, static DHCP leas
 | `api.config.set_upstreams(servers)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config` | destructive |
 | `api.config.settings(key)` → `ConfigSettingsResponse`<br>Read Pi-hole settings, with Pi-hole's own description of each. | `GET /api/config/{key}?detailed=true` | read-only |
 | `api.config.update(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config` | destructive |
+| `api.config.update_unchecked(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none, unchecked: `update()` without its checks, for code. | `PATCH /api/config` | not a tool |
 | `api.config.reverse_servers()` → `ReverseServersResponse`<br>List the reverse servers, formerly called conditional forwarding. | `GET /api/config/dns/revServers` | read-only |
 | `api.config.add_reverse_server(network, server, domain=None, enabled=True)` → `None`<br>Add a reverse server, formerly called conditional forwarding. | `PUT /api/config/dns/revServers/{entry}` | write |
 | `api.config.delete_reverse_server(network, server)` → `None`<br>Delete a reverse server, formerly called conditional forwarding. | `DELETE /api/config/dns/revServers/{entry}` | destructive |

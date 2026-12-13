@@ -115,7 +115,6 @@ def pi_hole(
     settings with one (400) if it `refuses_changes`.
     """
     restored: list[bool] = []
-    change = (400, REFUSED_CHANGE) if refuses_changes else (200, {"config": {}, "took": 0.01})
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
@@ -135,7 +134,7 @@ def pi_hole(
         if (request.method, path) == ("POST", "/api/action/gravity"):
             return httpx2.Response(200, text="  [✓] Done.\n", headers={"Content-Type": "text/plain"})
         if (request.method, path) == ("PATCH", "/api/config"):
-            return httpx2.Response(change[0], json=change[1])
+            return change(request, refuses=refuses_changes)
         topic = path.removeprefix("/api/config/")
         if topic not in topics:
             return httpx2.Response(500, json={"error": {"key": "server_error", "message": "Oops", "hint": None}})
@@ -148,6 +147,14 @@ REFUSED_CHANGE = {
     "error": {"key": "bad_request", "message": "Config item is invalid", "hint": "dns.upstreams"},
     "took": 0.001,
 }
+
+
+def change(request: httpx2.Request, *, refuses: bool) -> httpx2.Response:
+    """Answer a change of settings, or refuse it (400)."""
+    if refuses:
+        return httpx2.Response(400, json=REFUSED_CHANGE)
+    # FTL answers with the whole config; the changes stand in for it.
+    return httpx2.Response(200, json={"config": json.loads(request.content)["config"], "took": 0.01})
 
 
 @pytest.fixture(autouse=True)
