@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
 - `api.config.update_unchecked(changes)`, sync and async: `update()` without its checks, for code that knows the settings it changes. It takes any setting, the lists with methods of their own and `dns.port` included, in one `PATCH`, all or none, without reading the config first. It's not an AI tool. See [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md).
@@ -164,7 +166,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.clients`, the clients the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and the groups they're in: `list()`, `get()`, `add()` (one or several, reporting which were saved), `update()`, `delete()`, `batch.delete()`, and `suggestions()` for devices seen but not configured yet (`/api/clients`).
 - `gravitywell.PIHOLE_VERSIONS`, the Pi-hole release gravitywell was modeled on and tested against: core v6.6, web v6.6.1 and FTL v6.9, keyed by component as `api.info.version()` names them.
 
-[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/slatecipher/gravitywell/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/slatecipher/gravitywell/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/slatecipher/gravitywell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/slatecipher/gravitywell/compare/v0.6.1...v0.7.0
