@@ -26,7 +26,7 @@ Save a primary Pi-hole, and optionally a secondary, with `gravitywell setup`, wh
 uvx gravitywell setup
 ```
 
-[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then `gravitywell mcp` serves the primary, and `gravitywell mcp --pihole secondary` the secondary. To keep them in another folder, put `--config DIR` before the subcommand, as in `gravitywell --config DIR setup` and `gravitywell --config DIR mcp`, or set `GRAVITYWELL_CONFIG_DIR`. The server reads only the saved files, never `PIHOLE_URL` or `PIHOLE_PASSWORD`, so one Pi-hole's password never goes to another's URL. A saved Pi-hole it can't load stops it, with an error that names the file to fix.
+[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then `gravitywell mcp` serves the primary, and `gravitywell mcp --pihole secondary` the secondary. They're in `~/.config/gravitywell` by default. To keep them in another folder, put `--config DIR` before the subcommand, as in `gravitywell --config DIR setup` and `gravitywell --config DIR mcp`, or set `GRAVITYWELL_CONFIG_DIR`: [Where they're saved](connecting.md#where-theyre-saved) gives the order gravitywell checks them in. The server reads only the saved files, never `PIHOLE_URL` or `PIHOLE_PASSWORD`, so one Pi-hole's password never goes to another's URL. A saved Pi-hole it can't load stops it, with an error that names the file to fix.
 
 ### Two Pi-holes
 
@@ -156,7 +156,7 @@ The [API reference](reference.md) lists each area's tools.
 
 | Option | What it does |
 |---|---|
-| `--config DIR` | Reads the [saved Pi-holes](#saved-pi-holes) from `DIR`, rather than `$GRAVITYWELL_CONFIG_DIR` or `~/.config/gravitywell`. |
+| `--config DIR` | Reads the [saved Pi-holes](#saved-pi-holes) from `DIR`. It comes first in [the order gravitywell chooses the folder in](connecting.md#where-theyre-saved), ahead of `GRAVITYWELL_CONFIG_DIR` and the default, `~/.config/gravitywell`. |
 | `--env` | Uses the Pi-hole [the environment](#the-environment) names, rather than a saved one. Not with `--config`. |
 | `--env-file FILE` | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
 

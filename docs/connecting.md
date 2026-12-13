@@ -178,6 +178,19 @@ gravitywell setup
 
 It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
+### Where they're saved
+
+By default, in `~/.config/gravitywell`: you don't need to set anything. To keep them somewhere else, choose the folder one of the ways below. gravitywell goes down the list and uses the first one that's set, for `setup`, for every other command, and for `load_config()`:
+
+1. `--config DIR`, given before the subcommand (`gravitywell --config DIR setup`), or `load_config(directory=...)` in Python.
+2. The environment variable `GRAVITYWELL_CONFIG_DIR`.
+3. `$XDG_CONFIG_HOME/gravitywell`, when the environment variable `XDG_CONFIG_HOME` is set to an absolute path.
+4. `~/.config/gravitywell`, the default.
+
+The first two are used as given, with no `gravitywell` folder added inside them. `setup` makes the folder and the files readable only by you, and `load_config()` must read the folder `setup` saved in: if you saved with `--config DIR`, pass the same folder as `directory=`, or set `GRAVITYWELL_CONFIG_DIR` for both.
+
+### Loading them
+
 Then load them with `load_config()`, from `gravitywell.config`:
 
 <!-- docs_src/connecting/saved.py -->
@@ -207,7 +220,9 @@ for config in load_config():
         print(config.url, api.dns.blocking().blocking)
 ```
 
-setup saves the files in `$GRAVITYWELL_CONFIG_DIR` when that variable is set, else in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path, else in `~/.config/gravitywell`, and makes the folder and the files readable only by you. `load_config()` reads the same folder, or the one its `directory=` names. Run it again to change them: it asks before replacing them. To write the files by hand instead:
+### The files
+
+Run `gravitywell setup` again to change them: it asks before replacing them. To write the files by hand instead, put them in [the folder](#where-theyre-saved):
 
 | File | What it holds |
 |---|---|
