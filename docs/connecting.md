@@ -131,8 +131,10 @@ To change both, make the change through each client, or make the change on the p
 from gravitywell import PiHole, PiHoleAuth, replicate
 from gravitywell.config import load_config
 
-# Unpacking fails without a saved secondary.
-primary_config, secondary_config = load_config()
+configs = load_config()
+if configs.secondary is None:
+    raise SystemExit("Save a secondary Pi-hole with `gravitywell setup` first.")
+primary_config, secondary_config = configs.primary, configs.secondary
 
 with (
     PiHole(
