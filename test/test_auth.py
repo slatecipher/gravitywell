@@ -4,6 +4,7 @@ from typing import Any
 import anyio
 import httpx2
 import pytest
+from clientx import StatusError
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
 
@@ -131,10 +132,10 @@ def test_a_second_401_raises_without_logging_in_again() -> None:
     assert fake.logins == 2
 
 
-def test_a_failed_login_raises_with_the_login_response() -> None:
+def test_a_failed_login_raises_a_status_error_with_the_login_response() -> None:
     fake = FakePiHole()
 
-    with pytest.raises(httpx2.HTTPStatusError) as raised:
+    with pytest.raises(StatusError) as raised:
         client(fake, password=WRONG_PASSWORD).info.version()
 
     assert raised.value.response.request.url.path == "/api/auth"
