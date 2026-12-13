@@ -16,7 +16,7 @@ Or let [uv](https://docs.astral.sh/uv/) run it without installing it first, as t
 
 ## Configure
 
-The server serves one Pi-hole: the saved primary, the saved Pi-hole `--pihole` names, or with `--env`, the one the environment names. The password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords).
+The server serves one Pi-hole: the saved primary, the saved Pi-hole `--pihole` names, or with `gravitywell --env mcp`, the one the environment names. The password is never an option, which would show it in process listings. Use an [application password](connecting.md#passwords).
 
 ### Saved Pi-holes
 
@@ -26,7 +26,7 @@ Save a primary Pi-hole, and optionally a secondary, with `gravitywell setup`, wh
 uvx gravitywell setup
 ```
 
-[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then `gravitywell mcp` serves the primary, and `gravitywell mcp --pihole secondary` the secondary. The server reads only the saved files, never `PIHOLE_URL` or `PIHOLE_PASSWORD`, so one Pi-hole's password never goes to another's URL. A saved Pi-hole it can't load stops it, with an error that names the file to fix.
+[Saved Pi-holes](connecting.md#saved-pi-holes) shows the files it writes, to write them by hand instead. Then `gravitywell mcp` serves the primary, and `gravitywell mcp --pihole secondary` the secondary. To keep them in another folder, put `--config DIR` before the subcommand, as in `gravitywell --config DIR setup` and `gravitywell --config DIR mcp`, or set `GRAVITYWELL_CONFIG_DIR`. The server reads only the saved files, never `PIHOLE_URL` or `PIHOLE_PASSWORD`, so one Pi-hole's password never goes to another's URL. A saved Pi-hole it can't load stops it, with an error that names the file to fix.
 
 ### Two Pi-holes
 
@@ -36,7 +36,7 @@ With `--access destructive`, the server also adds `replicate_to_secondary`, whic
 
 ### The environment
 
-With `--env`, the server serves the Pi-hole the environment names, such as in a container or from a secret manager, rather than a saved one. `--env-file` reads the variables from a `.env` file:
+With `--env`, which goes before the subcommand, as in `gravitywell --env mcp`, the server serves the Pi-hole the environment names, such as in a container or from a secret manager, rather than a saved one. `gravitywell --env-file FILE mcp` reads the variables from a `.env` file:
 
 | Variable | What it sets |
 |---|---|
@@ -44,7 +44,7 @@ With `--env`, the server serves the Pi-hole the environment names, such as in a 
 | `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
 | `PIHOLE_VERIFY` | How to check an HTTPS certificate: `true` (the default), `false`, or the path of a CA file, such as the Pi-hole's `tls_ca.crt`, which Python 3.13 and later refuse. See [HTTPS](connecting.md#https). |
 
-Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact. A server started this way serves one Pi-hole, without `replicate_to_secondary`.
+Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact. A server started this way serves one Pi-hole, without `replicate_to_secondary`, and `--pihole secondary` is an error.
 
 ## Add it to an app
 
@@ -147,14 +147,18 @@ The [API reference](reference.md) lists each area's tools.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](#saved-pi-holes) to serve. The primary can [replicate](#two-pi-holes) onto the secondary. Not with `--env` or `--env-file`. |
-| `--env` | | Serves the Pi-hole [the environment](#the-environment) names, rather than a saved one. |
-| `--env-file FILE` | | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
+| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](#saved-pi-holes) to serve. The primary can [replicate](#two-pi-holes) onto the secondary. |
 | `--access read\|write\|destructive` | `read` | What the tools may do: see [Access levels](#access-levels). |
 | `--areas LIST` | every area | The [areas](#areas) to serve, comma-separated. |
 | `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#http-transport), rather than over stdio, at `127.0.0.1:8000`, or the host or port given in its place. |
 
-`python -m gravitywell mcp` runs the same command.
+`python -m gravitywell mcp` runs the same command. These options of `gravitywell` itself go before `mcp`, and choose where the Pi-holes come from for every subcommand:
+
+| Option | What it does |
+|---|---|
+| `--config DIR` | Reads the [saved Pi-holes](#saved-pi-holes) from `DIR`, rather than `$GRAVITYWELL_CONFIG_DIR` or `~/.config/gravitywell`. |
+| `--env` | Uses the Pi-hole [the environment](#the-environment) names, rather than a saved one. Not with `--config`. |
+| `--env-file FILE` | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
 
 ## HTTP transport
 

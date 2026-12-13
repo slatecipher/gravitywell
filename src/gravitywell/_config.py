@@ -1,6 +1,5 @@
 """Saved Pi-holes: where they're kept, and loading and saving them."""
 
-import json
 import os
 import ssl
 import tomllib
@@ -9,15 +8,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from dotenv import dotenv_values
+import tomli_w
 from httpx2 import URL, InvalidURL
 
 type PiHoleName = Literal["primary", "secondary"]
 
 CONFIG_FILE = "config.toml"
-# The name of the variable, not a password.
-_PASSWORD_VARIABLE = "PIHOLE_PASSWORD"  # noqa: S105
-_HEADER = "# The Pi-holes gravitywell loads. Each one's password is in its own .env file.\n"
+CREDENTIALS_FILE = "credentials.toml"
+# The variable that chooses the folder, before `$XDG_CONFIG_HOME`.
+CONFIG_DIR_VARIABLE = "GRAVITYWELL_CONFIG_DIR"
+_HEADER = "# The Pi-holes gravitywell loads. Their passwords are in credentials.toml.\n"
+_CREDENTIALS_HEADER = "# The passwords of the Pi-holes in config.toml. Keep this file to yourself.\n"
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,17 @@ class PiHoleConfig(_PiHole):
 
 
 @dataclass(frozen=True)
+class SavedPiHole(_PiHole):
+    """A Pi-hole to save: its URL, password and certificate check.
+
+    `verify` is `True`, `False`, or a CA file, which `load_config()` reads
+    relative to the folder when the path is relative.
+    """
+
+    verify: bool | Path
+
+
+@dataclass(frozen=True)
 class PiHoleConfigs:
     """The saved Pi-holes, ready to connect to.
 
@@ -64,118 +76,103 @@ class PiHoleConfigs:
             yield self.secondary
 
 
-@dataclass(frozen=True)
-class SavedPiHole(_PiHole):
-    """A Pi-hole to save: its URL, password and certificate check.
+def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
+    """Load the saved Pi-holes: the primary, and the secondary if there is one.
 
-    `verify` is `True`, `False`, or a CA file, which `load_config()` reads
-    relative to the folder when the path is relative.
-    """
-
-    verify: bool | Path
-
-
-def load_config(pihole: PiHoleName = "primary") -> PiHoleConfig:
-    """Load a saved Pi-hole.
-
-    It reads the Pi-hole's URL and certificate check from `config.toml`, and
-    its password from `primary.env` or `secondary.env`, in
-    `$XDG_CONFIG_HOME/gravitywell`, else `~/.config/gravitywell`. It reads only
-    those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the environment don't
-    count.
+    It reads each Pi-hole's URL and certificate check from `config.toml`, and
+    its password from the section of the same name in `credentials.toml`, in
+    `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
+    `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
+    It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
+    environment don't count. The secondary is `None` only when `config.toml`
+    has no `[secondary]` section: one with a wrong value raises, rather than
+    being skipped.
 
     Args:
-        pihole: Which saved Pi-hole to load.
+        directory: The folder of the saved files, in place of the default.
 
     Raises:
-        FileNotFoundError: If `config.toml`, the Pi-hole's `.env` file or its
-            CA file is missing.
-        ValueError: If `config.toml` isn't valid TOML, has no section for the
-            Pi-hole, such as `[secondary]`, or has a wrong value in it, the
-            `.env` file doesn't set `PIHOLE_PASSWORD`, or the CA file holds no
-            certificate.
+        FileNotFoundError: If `config.toml`, `credentials.toml` or a CA file is
+            missing.
+        ValueError: If `config.toml` or `credentials.toml` isn't valid TOML,
+            `config.toml` has no `[primary]` section or has a wrong value, a
+            Pi-hole has no password, or a CA file holds no certificate.
     """
-    directory = default_dir()
+    directory = directory or default_dir()
     config_file = directory / CONFIG_FILE
-    return _pi_hole(directory, config_file, _load_config(config_file), pihole)
+    credentials_file = directory / CREDENTIALS_FILE
+    config = _load_toml(config_file)
+    credentials = _load_toml(credentials_file)
 
+    def pi_hole(name: PiHoleName) -> PiHoleConfig:
+        settings = _section(config, name)
+        if settings is None:
+            raise ValueError(f"{config_file} has no [{name}] Pi-hole.")
+        url = settings.get("url")
+        if not isinstance(url, str) or not is_valid_url(url):
+            raise ValueError(
+                f'url in [{name}] of {config_file} must be an http:// or https:// URL, such as "http://pi.hole".'
+            )
+        verify = settings.get("verify")
+        if not isinstance(verify, bool | str) or verify == "":
+            raise ValueError(f"verify in [{name}] of {config_file} must be true, false, or a CA file's path.")
+        # An empty password is for a Pi-hole that has none.
+        password = (_section(credentials, name) or {}).get("password")
+        if not isinstance(password, str):
+            raise ValueError(f'password in [{name}] of {credentials_file} must be set, such as password = "...".')
+        if isinstance(verify, str):
+            # A relative path is relative to the folder of the saved files.
+            return PiHoleConfig(url, password, ssl_context(directory / Path(verify).expanduser()))
+        return PiHoleConfig(url, password, verify)
 
-def load_configs() -> PiHoleConfigs:
-    """Load every saved Pi-hole: the primary, and the secondary if there is one.
-
-    It reads the same files as `load_config()`, and checks them the same way,
-    reading `config.toml` once. The secondary is `None` only when
-    `config.toml` has no `[secondary]` section: one with a wrong value raises,
-    rather than being skipped.
-
-    Raises:
-        FileNotFoundError: If `config.toml`, a Pi-hole's `.env` file or its CA
-            file is missing.
-        ValueError: If `config.toml` isn't valid TOML, has no `[primary]`
-            section, or has a wrong value, a `.env` file doesn't set
-            `PIHOLE_PASSWORD`, or a CA file holds no certificate.
-    """
-    directory = default_dir()
-    config_file = directory / CONFIG_FILE
-    config = _load_config(config_file)
-    primary = _pi_hole(directory, config_file, config, "primary")
-    secondary = _pi_hole(directory, config_file, config, "secondary") if "secondary" in config else None
+    primary = pi_hole("primary")
+    secondary = pi_hole("secondary") if "secondary" in config else None
     return PiHoleConfigs(primary, secondary)
 
 
-def _pi_hole(directory: Path, config_file: Path, config: dict[str, Any], pihole: PiHoleName) -> PiHoleConfig:
-    """Build one saved Pi-hole's config from its section of `config.toml`.
-
-    It checks the section's `url` and `verify`, reads the password from the
-    Pi-hole's `.env` file in `directory`, the folder `config_file` is in, and
-    loads a CA file `verify` names, relative to that folder. `config_file` is
-    only for error messages: `config` is the file, already parsed. It raises
-    `ValueError` for a missing section or a wrong value, and `OSError`, such as
-    `FileNotFoundError`, for a `.env` or CA file it can't read.
-    """
-    section: object = config.get(pihole)
-    if not isinstance(section, dict):
-        raise ValueError(f"{config_file} has no [{pihole}] Pi-hole.")
-    settings = cast("dict[str, object]", section)
-    url = settings.get("url")
-    if not isinstance(url, str) or not is_valid_url(url):
-        raise ValueError(
-            f'url in [{pihole}] of {config_file} must be an http:// or https:// URL, such as "http://pi.hole".'
-        )
-    verify = settings.get("verify")
-    if not isinstance(verify, bool | str) or verify == "":
-        raise ValueError(f"verify in [{pihole}] of {config_file} must be true, false, or a CA file's path.")
-
-    password = _password(env_file(directory, pihole))
-    if isinstance(verify, str):
-        # A relative path is relative to the folder `config.toml` is in.
-        return PiHoleConfig(url, password, ssl_context(directory / Path(verify).expanduser()))
-    return PiHoleConfig(url, password, verify)
+def _section(data: dict[str, Any], name: str) -> dict[str, object] | None:
+    """Return the `[name]` section of parsed TOML, or `None` if it has none."""
+    section: object = data.get(name)
+    # A TOML section's keys are strings, which pyright can't know.
+    return cast("dict[str, object]", section) if isinstance(section, dict) else None
 
 
-def save_config(primary: SavedPiHole, secondary: SavedPiHole | None = None) -> None:
+def save_config(primary: SavedPiHole, secondary: SavedPiHole | None = None, *, directory: Path | None = None) -> None:
     """Save the Pi-holes, in place of any saved before.
 
-    It writes `config.toml` and each Pi-hole's `.env` file in `default_dir()`,
-    as `load_config()` reads them. It creates the folder if need be, readable
-    only by you, and writes the files the same way, each replaced in one step,
-    so none is ever half-written. Without a secondary, it removes
-    `secondary.env`, so no password stays behind.
+    It writes `config.toml` and `credentials.toml` in `directory`, or else
+    `default_dir()`, as `load_config()` reads them. It creates the folder if
+    need be, readable only by you, and writes the files the same way, each
+    replaced in one step, so none is ever half-written.
     """
-    directory = default_dir()
+    directory = directory or default_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    pi_holes = dict(_named(primary, secondary))
+    pi_holes: dict[PiHoleName, SavedPiHole] = {"primary": primary}
+    if secondary is not None:
+        pi_holes["secondary"] = secondary
     # The passwords first, so config.toml never names a Pi-hole without one.
-    for name, pi_hole in pi_holes.items():
-        _write_private(env_file(directory, name), f"{_PASSWORD_VARIABLE}={_env_value(pi_hole.password)}\n")
-    sections = "".join(_section(name, pi_hole) for name, pi_hole in pi_holes.items())
-    _write_private(directory / CONFIG_FILE, _HEADER + sections)
-    if secondary is None:
-        env_file(directory, "secondary").unlink(missing_ok=True)
+    credentials = {name: {"password": pi_hole.password} for name, pi_hole in pi_holes.items()}
+    _write_private(directory / CREDENTIALS_FILE, f"{_CREDENTIALS_HEADER}\n{tomli_w.dumps(credentials)}")
+    config = {name: {"url": pi_hole.url, "verify": _verify(pi_hole.verify)} for name, pi_hole in pi_holes.items()}
+    _write_private(directory / CONFIG_FILE, f"{_HEADER}\n{tomli_w.dumps(config)}")
+
+
+def _verify(verify: bool | Path) -> bool | str:
+    # TOML has no path type.
+    return verify if isinstance(verify, bool) else str(verify)
 
 
 def default_dir() -> Path:
-    """Return the folder saved Pi-holes are in."""
+    """Return the folder saved Pi-holes are in.
+
+    It's `$GRAVITYWELL_CONFIG_DIR` when that's set, else
+    `$XDG_CONFIG_HOME/gravitywell` when that's an absolute path, else
+    `~/.config/gravitywell`.
+    """
+    chosen = os.environ.get(CONFIG_DIR_VARIABLE, "")
+    if chosen:
+        # As given: a relative path is relative to the working folder.
+        return Path(chosen).expanduser()
     # The XDG Base Directory spec ignores an empty or relative path.
     base = os.environ.get("XDG_CONFIG_HOME", "")
     if not os.path.isabs(base):
@@ -183,17 +180,12 @@ def default_dir() -> Path:
     return Path(base) / "gravitywell"
 
 
-def env_file(directory: Path, name: PiHoleName) -> Path:
-    """Return the file that holds a saved Pi-hole's password."""
-    return directory / f"{name}.env"
-
-
-def _load_config(config_file: Path) -> dict[str, Any]:
-    with config_file.open("rb") as file:
+def _load_toml(path: Path) -> dict[str, Any]:
+    with path.open("rb") as file:
         try:
             return tomllib.load(file)
         except tomllib.TOMLDecodeError as error:
-            raise ValueError(f"{config_file} isn't valid TOML: {error}") from error
+            raise ValueError(f"{path} isn't valid TOML: {error}") from error
 
 
 def is_valid_url(url: str) -> bool:
@@ -205,17 +197,6 @@ def is_valid_url(url: str) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.host)
 
 
-def _password(env_file: Path) -> str:
-    # Opened here, as `dotenv_values` reads a missing file as an empty one.
-    # Values are read as written, without `${...}` expansion, so a password
-    # with a `$` in it stays intact.
-    with env_file.open(encoding="utf-8") as stream:
-        password = dotenv_values(stream=stream, interpolate=False).get(_PASSWORD_VARIABLE)
-    if password is None:
-        raise ValueError(f"{env_file} doesn't set {_PASSWORD_VARIABLE}.")
-    return password
-
-
 def ssl_context(ca_file: Path) -> ssl.SSLContext:
     try:
         return ssl.create_default_context(cafile=ca_file)
@@ -225,34 +206,6 @@ def ssl_context(ca_file: Path) -> ssl.SSLContext:
         # The ssl module's errors don't name the file. OSError picks the
         # subclass by errno, such as FileNotFoundError.
         raise OSError(error.errno, error.strerror, str(ca_file)) from error
-
-
-def _named(primary: SavedPiHole, secondary: SavedPiHole | None) -> Iterator[tuple[PiHoleName, SavedPiHole]]:
-    yield "primary", primary
-    if secondary is not None:
-        yield "secondary", secondary
-
-
-def _section(name: PiHoleName, pi_hole: SavedPiHole) -> str:
-    if isinstance(pi_hole.verify, bool):
-        verify = "true" if pi_hole.verify else "false"
-    else:
-        verify = _toml_string(str(pi_hole.verify))
-    return f"\n[{name}]\nurl = {_toml_string(pi_hole.url)}\nverify = {verify}\n"
-
-
-def _toml_string(value: str) -> str:
-    # JSON's escapes are TOML's, but for DEL, which TOML wants escaped too.
-    # Characters past U+FFFF stay as they are: JSON's ASCII-only output would
-    # escape them as surrogate pairs, which TOML refuses.
-    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
-
-
-def _env_value(value: str) -> str:
-    # python-dotenv reads a single-quoted value as written, `$` and `#`
-    # included, but for these two escapes.
-    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
-    return f"'{escaped}'"
 
 
 def _write_private(path: Path, text: str) -> None:

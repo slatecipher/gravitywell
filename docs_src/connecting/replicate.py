@@ -1,8 +1,8 @@
 from gravitywell import PiHole, PiHoleAuth, replicate
 from gravitywell.config import load_config
 
-primary_config = load_config("primary")
-secondary_config = load_config("secondary")
+# Unpacking fails without a saved secondary.
+primary_config, secondary_config = load_config()
 
 with (
     PiHole(

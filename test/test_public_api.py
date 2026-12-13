@@ -33,9 +33,7 @@ def test_package_exports() -> None:
 
 
 def test_config_exports() -> None:
-    assert sorted(gravitywell.config.__all__) == sorted(
-        ["load_config", "load_configs", "PiHoleConfig", "PiHoleName", "PiHoleConfigs"]
-    )
+    assert sorted(gravitywell.config.__all__) == sorted(["load_config", "PiHoleConfig", "PiHoleName", "PiHoleConfigs"])
     for name in gravitywell.config.__all__:
         assert hasattr(gravitywell.config, name), name
 

@@ -18,7 +18,7 @@ CA_FILE = Path(__file__).parent / "data" / "ca.pem"
 def test_save_writes_a_password_load_config_reads_back(config_dir: Path, password: str) -> None:
     save_config(SavedPiHole("http://pi.hole", password, True))
 
-    assert load_config() == PiHoleConfig("http://pi.hole", password, True)
+    assert load_config().primary == PiHoleConfig("http://pi.hole", password, True)
 
 
 def test_save_writes_the_secondary(config_dir: Path) -> None:
@@ -26,7 +26,7 @@ def test_save_writes_the_secondary(config_dir: Path) -> None:
         SavedPiHole("http://primary.lan", "primary-password", True), SavedPiHole("https://pi.hole", "secondary", False)
     )
 
-    assert load_config("secondary") == PiHoleConfig("https://pi.hole", "secondary", False)
+    assert load_config().secondary == PiHoleConfig("https://pi.hole", "secondary", False)
 
 
 def test_save_writes_a_ca_file_load_config_trusts(config_dir: Path, tmp_path: Path) -> None:
@@ -37,7 +37,7 @@ def test_save_writes_a_ca_file_load_config_trusts(config_dir: Path, tmp_path: Pa
 
     save_config(SavedPiHole("https://pi.hole", "primary-password", ca_file))
 
-    context = load_config().verify
+    context = load_config().primary.verify
     assert not isinstance(context, bool)
     assert [cert["subject"] for cert in context.get_ca_certs()] == [((("commonName", "gravitywell test CA"),),)]
 
@@ -49,11 +49,11 @@ def test_save_writes_files_only_their_owner_can_read(tmp_path: Path, monkeypatch
 
     save_config(pi_hole)
     # Saving again replaces a file others could read with one they can't.
-    (directory / "primary.env").chmod(0o644)
+    (directory / "credentials.toml").chmod(0o644)
     save_config(pi_hole)
 
     modes = {path.name: stat.S_IMODE(path.stat().st_mode) for path in [directory, *directory.iterdir()]}
-    assert modes == {"gravitywell": 0o700, "config.toml": 0o600, "primary.env": 0o600}
+    assert modes == {"gravitywell": 0o700, "config.toml": 0o600, "credentials.toml": 0o600}
 
 
 def test_save_without_a_secondary_removes_its_password(config_dir: Path) -> None:
@@ -63,9 +63,8 @@ def test_save_without_a_secondary_removes_its_password(config_dir: Path) -> None
 
     save_config(SavedPiHole("http://primary.lan", "primary-password", True))
 
-    assert sorted(path.name for path in config_dir.iterdir()) == ["config.toml", "primary.env"]
-    with pytest.raises(ValueError, match=r"has no \[secondary\] Pi-hole"):
-        load_config("secondary")
+    assert "secondary" not in (config_dir / "credentials.toml").read_text(encoding="utf-8")
+    assert load_config().secondary is None
 
 
 def test_a_failed_save_leaves_the_saved_files_as_they_were(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,9 +78,17 @@ def test_a_failed_save_leaves_the_saved_files_as_they_were(config_dir: Path, mon
         patch.setattr("gravitywell._config.os.replace", fail)
         save_config(SavedPiHole("http://pi.hole", "new-password", True))
 
-    assert load_config().password == "old-password"
-    assert sorted(path.name for path in config_dir.iterdir()) == ["config.toml", "primary.env"]
+    assert load_config().primary.password == "old-password"
+    assert sorted(path.name for path in config_dir.iterdir()) == ["config.toml", "credentials.toml"]
 
 
 def test_the_repr_of_a_pi_hole_to_save_leaves_out_the_password() -> None:
     assert "primary-password" not in repr(SavedPiHole("http://pi.hole", "primary-password", True))
+
+
+def test_save_writes_in_the_folder_given(tmp_path: Path) -> None:
+    directory = tmp_path / "elsewhere"
+
+    save_config(SavedPiHole("http://pi.hole", "elsewhere", True), directory=directory)
+
+    assert load_config(directory=directory).primary == PiHoleConfig("http://pi.hole", "elsewhere", True)

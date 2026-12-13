@@ -11,13 +11,13 @@ from httpx2 import URL, HTTPStatusError, RequestError
 from pydantic import ValidationError
 
 from gravitywell import PiHole, PiHoleAuth
-from gravitywell._cli.shared import reason
+from gravitywell._cli.errors import reason
+from gravitywell._cli.pi_holes import PiHoles, pass_pi_holes
 from gravitywell._config import (
     CONFIG_FILE,
+    CREDENTIALS_FILE,
     PiHoleName,
     SavedPiHole,
-    default_dir,
-    env_file,
     is_valid_url,
     save_config,
     ssl_context,
@@ -25,28 +25,25 @@ from gravitywell._config import (
 
 
 @click.command(name="setup")
-def setup_command() -> None:
+@pass_pi_holes
+def setup_command(pi_holes: PiHoles) -> None:
     """Save a primary Pi-hole, and optionally a secondary.
 
     It asks for each Pi-hole's URL and application password, logs in to check
-    them, and saves them in ~/.config/gravitywell, or
-    $XDG_CONFIG_HOME/gravitywell: the URLs in config.toml, and each password in
-    a .env file only you can read. gravitywell.config.load_config() loads them.
+    them, and saves them: the URLs in config.toml, and the passwords in
+    credentials.toml, which only you can read. It saves them in the folder
+    --config names, else $GRAVITYWELL_CONFIG_DIR, else
+    $XDG_CONFIG_HOME/gravitywell, else ~/.config/gravitywell, where the other
+    commands and gravitywell.config.load_config() read them.
     """
-    directory = default_dir()
+    directory = pi_holes.directory
     if (directory / CONFIG_FILE).exists():
         click.confirm(f"Pi-holes are saved in {directory} already. Replace them?", abort=True)
     primary = _ask("primary")
     secondary = _ask("secondary") if click.confirm("\nAdd a secondary Pi-hole?", default=False) else None
-    old_secondary = env_file(directory, "secondary")
-    removes_old_secondary = secondary is None and old_secondary.exists()
-    save_config(primary, secondary)
+    save_config(primary, secondary, directory=directory)
 
-    names: list[PiHoleName] = ["primary"] if secondary is None else ["primary", "secondary"]
-    files = [CONFIG_FILE, *(env_file(directory, name).name for name in names)]
-    click.echo(f"\nSaved {', '.join(files[:-1])} and {files[-1]} in {directory}.")
-    if removes_old_secondary:
-        click.echo(f"Removed {old_secondary.name}, the password of the secondary saved before.")
+    click.echo(f"\nSaved {CONFIG_FILE} and {CREDENTIALS_FILE} in {directory}.")
 
 
 def _ask(name: PiHoleName) -> SavedPiHole:

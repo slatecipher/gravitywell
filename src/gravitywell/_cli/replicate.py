@@ -1,11 +1,10 @@
 """`gravitywell replicate`, which copies the saved primary to the secondary."""
 
 import click
-from httpx2 import HTTPStatusError, RequestError
 
 from gravitywell import replicate
-from gravitywell._cli.shared import load_saved, pi_hole, reason
-from gravitywell.config import load_configs
+from gravitywell._cli.errors import site
+from gravitywell._cli.pi_holes import PiHoles, pass_pi_holes
 from gravitywell.models import ReplicationReport
 
 # How FTL names a gravity table it restored, before the table's name.
@@ -20,7 +19,8 @@ _TABLE_PREFIX = "etc/pihole/gravity.db->"
     default=True,
     help="Leave the secondary's gravity as it is: a list it didn't have blocks nothing there until its next update.",
 )
-def replicate_command(update_gravity: bool) -> None:
+@pass_pi_holes
+def replicate_command(pi_holes: PiHoles, update_gravity: bool) -> None:
     """Copy the saved primary's rules, lists and settings to the secondary.
 
     It copies the primary's groups, lists, domain rules and clients, and its
@@ -32,26 +32,9 @@ def replicate_command(update_gravity: bool) -> None:
     never changes the primary. With application passwords, both Pi-holes need
     webserver.api.app_sudo on.
     """
-    pi_holes = load_saved(load_configs)
-    if pi_holes.secondary is None:
-        raise click.ClickException("No secondary Pi-hole is saved: add one with `gravitywell setup`.")
-    primary, secondary = pi_holes.primary, pi_holes.secondary
-    click.echo(f"Replicating {primary.url} onto {secondary.url}...")
-    try:
-        with pi_hole(primary) as primary_api, pi_hole(secondary) as secondary_api:
-            report = replicate(primary_api, secondary_api, update_gravity=update_gravity)
-    except HTTPStatusError as error:
-        url = error.request.url.copy_with(path="/", query=None)
-        message = f"{url} answered {error.response.status_code} ({reason(error.response)})."
-        if error.response.status_code == 403:
-            message += " With application passwords, both Pi-holes need webserver.api.app_sudo on."
-        raise click.ClickException(message) from error
-    except RequestError as error:
-        url = error.request.url.copy_with(path="/", query=None)
-        raise click.ClickException(f"Couldn't reach {url}: {str(error) or type(error).__name__}.") from error
-    except TimeoutError as error:
-        raise click.ClickException(str(error)) from error
-    _show(report)
+    primary, secondary = pi_holes.pair()
+    click.echo(f"Replicating {site(primary.base_url)} onto {site(secondary.base_url)}...")
+    _show(report=replicate(primary, secondary, update_gravity=update_gravity))
 
 
 def _show(report: ReplicationReport) -> None:

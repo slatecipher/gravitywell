@@ -1,7 +1,6 @@
 import builtins
 import sys
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -329,13 +328,15 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
         clients[-1].update(url=url, verify=kwargs["verify"])
         return AsyncPiHole(url, **kwargs)
 
-    monkeypatch.setattr("gravitywell._cli.shared.AsyncPiHole", async_pi_hole)
-    monkeypatch.setattr("gravitywell._cli.shared.PiHoleAuth", pi_hole_auth)
+    monkeypatch.setattr("gravitywell._cli.pi_holes.AsyncPiHole", async_pi_hole)
+    monkeypatch.setattr("gravitywell._cli.pi_holes.PiHoleAuth", pi_hole_auth)
     return clients
 
 
 def mcp(*args: str, env: dict[str, str | None] | None = None) -> Any:
-    return CliRunner().invoke(cli, ["mcp", *args], env=env if env is not None else dict.fromkeys(ENV))
+    """Run `gravitywell mcp ARGS`, or with `env`, `gravitywell --env mcp`."""
+    root = [] if env is None else ["--env"]
+    return CliRunner().invoke(cli, [*root, "mcp", *args], env=dict.fromkeys(ENV) | (env or {}))
 
 
 def test_the_command_serves_the_saved_primary_by_default(
@@ -343,10 +344,9 @@ def test_the_command_serves_the_saved_primary_by_default(
 ) -> None:
     write_config(PRIMARY, primary="primary-password")
 
-    result = mcp(env=ENV)
+    result = mcp()
 
     assert result.exit_code == 0, result.output
-    # The environment doesn't count without --env.
     assert created == [{"url": "http://primary.lan", "password": "primary-password", "verify": True}]
     [(server, kwargs)] = runs
     assert kwargs == {"transport": "stdio", "show_banner": False}
@@ -378,91 +378,33 @@ def test_pihole_serves_the_saved_secondary_alone(
     assert "replicate_to_secondary" not in (server.instructions or "")
 
 
-def test_pihole_secondary_needs_a_saved_secondary(
-    write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    write_config(PRIMARY, primary="primary-password")
-
-    result = mcp("--pihole", "secondary")
-
-    assert (result.exit_code, "No secondary is saved" in result.output, created, runs) == (2, True, [], [])
-
-
-@pytest.mark.parametrize(
-    ("config", "message"),
-    [
-        pytest.param(None, "No Pi-hole is saved: save one with `gravitywell setup`, or serve", id="nothing saved"),
-        pytest.param(PRIMARY + '[secondary]\nurl = "pi-2"\nverify = true\n', "url in [secondary]", id="broken"),
-    ],
-)
-def test_the_command_reports_saved_pi_holes_it_cannot_load(
-    config: str | None, message: str, write_config: WriteConfig, runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    if config is not None:
-        write_config(config, primary="primary-password")
-
-    result = mcp()
-
-    assert (result.exit_code != 0, message in result.output, runs) == (True, True, [])
-
-
 def test_env_serves_the_pi_hole_the_environment_names(
     created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    result = mcp("--env", env=ENV | {"PIHOLE_VERIFY": "false"})
+    result = mcp(env=ENV | {"PIHOLE_VERIFY": "false"})
 
     assert result.exit_code == 0, result.output
     assert created == [{"url": BASE_URL, "password": PASSWORD, "verify": False}]
 
 
-def test_an_env_file_supplies_the_settings_as_written(
-    tmp_path: Path, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    env_file = tmp_path / "pihole.env"
-    env_file.write_text("# The test Pi-hole\nPIHOLE_URL=http://pi.hole\nPIHOLE_PASSWORD=pa${HOME}ss\n")
-
-    result = mcp("--env-file", str(env_file))
-
-    assert result.exit_code == 0, result.output
-    assert created == [{"url": "http://pi.hole", "password": "pa${HOME}ss", "verify": True}]
-
-
-def test_variables_already_set_win_over_the_env_file(
-    tmp_path: Path, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
-) -> None:
-    env_file = tmp_path / "pihole.env"
-    env_file.write_text("PIHOLE_URL=http://from-the-file\nPIHOLE_PASSWORD=from-the-file\n")
-
-    result = mcp("--env-file", str(env_file), env=ENV)
-
-    assert result.exit_code == 0, result.output
-    assert created == [{"url": BASE_URL, "password": PASSWORD, "verify": True}]
-
-
 @pytest.mark.parametrize(
-    ("args", "env", "message"),
+    ("args", "message"),
     [
-        (["--env"], {"PIHOLE_URL": None}, "Set PIHOLE_URL to the Pi-hole's URL"),
-        (["--env"], {"PIHOLE_URL": "pi.hole"}, "PIHOLE_URL must be an http:// or https:// URL"),
-        (["--env"], {"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD to the Pi-hole's application password."),
-        (["--env"], {"PIHOLE_VERIFY": "/no/such/ca.pem"}, "PIHOLE_VERIFY: can't read /no/such/ca.pem"),
-        (["--env"], {"PIHOLE_VERIFY": __file__}, "PIHOLE_VERIFY: Can't load the CA file"),
-        (["--env", "--pihole", "primary"], {}, "--pihole serves a saved Pi-hole: leave out --env."),
-        (["--env", "--areas", "stats,nope"], {}, "Invalid value for --areas: Unknown areas: nope."),
-        (["--env", "--http", "::1"], {}, "Put an IPv6 address in brackets, such as [::1] or [::1]:8000."),
-        (["--env", "--http", "pi.lan:"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "pi.lan:http"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "70000"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "[::1"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "[pi.lan]:9000"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "[::1]9000"], {}, "Give [HOST][:PORT]"),
-        (["--env", "--http", "[::1]:"], {}, "Give [HOST][:PORT]"),
+        (["--areas", "stats,nope"], "Invalid value for --areas: Unknown areas: nope."),
+        (["--http", "::1"], "Put an IPv6 address in brackets, such as [::1] or [::1]:8000."),
+        (["--http", "pi.lan:"], "Give [HOST][:PORT]"),
+        (["--http", "pi.lan:http"], "Give [HOST][:PORT]"),
+        (["--http", "70000"], "Give [HOST][:PORT]"),
+        (["--http", "[::1"], "Give [HOST][:PORT]"),
+        (["--http", "[pi.lan]:9000"], "Give [HOST][:PORT]"),
+        (["--http", "[::1]9000"], "Give [HOST][:PORT]"),
+        (["--http", "[::1]:"], "Give [HOST][:PORT]"),
     ],
 )
-def test_the_command_reports_what_is_missing_or_wrong(
-    args: list[str], env: dict[str, str | None], message: str, runs: list[tuple[FastMCP, dict[str, Any]]]
+def test_the_command_reports_a_wrong_option(
+    args: list[str], message: str, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    result = mcp(*args, env=ENV | env)
+    result = mcp(*args, env=ENV)
 
     assert (result.exit_code, message in result.output, runs) == (2, True, [])
 
@@ -483,7 +425,7 @@ def test_the_command_reports_what_is_missing_or_wrong(
 def test_http_serves_at_an_address_and_warns_when_others_can_reach_it(
     args: list[str], host: str, port: int, warned: bool, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
-    result = mcp("--env", *args, env=ENV)
+    result = mcp(*args, env=ENV)
 
     assert result.exit_code == 0, result.output
     [(_, kwargs)] = runs
@@ -512,7 +454,7 @@ def test_the_command_asks_for_the_mcp_extra_without_it(
     monkeypatch.delitem(sys.modules, "gravitywell.mcp")
     monkeypatch.setattr(builtins, "__import__", without)
 
-    result = mcp("--env", env=ENV)
+    result = mcp(env=ENV)
 
     # A module of gravitywell's own missing is a bug, not a missing extra.
     if extra:
