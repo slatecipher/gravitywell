@@ -23,20 +23,13 @@ rule, and `Access.DESTRUCTIVE` adds the rest. Given a secondary, it adds
 from collections.abc import AsyncGenerator, Collection
 from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
-from typing import Annotated
 
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import Tool, list_tools
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
-from fastmcp.tools import Tool as FastMCPTool
-from httpx2 import HTTPStatusError, RequestError
-from mcp_types import ToolAnnotations
-from pydantic import Field
 
-from gravitywell import AsyncPiHole, __version__, acombine_stats, areplicate
-from gravitywell._combine import reason
-from gravitywell.models import CombinedStats, ReplicationReport
+from gravitywell import AsyncPiHole, __version__
+from gravitywell._pair import PiHolePair
 
 __all__ = ["Access", "create_server"]
 
@@ -59,11 +52,6 @@ class Access(StrEnum):
     WRITE = "write"
     DESTRUCTIVE = "destructive"
 
-
-# The area, and tag, of the tool that replicates the Pi-hole onto a secondary.
-_REPLICATE = "replicate"
-# The area of the tool that combines the two Pi-holes' statistics.
-_INSIGHTS = "insights"
 
 _INSTRUCTIONS = """\
 These tools inspect and manage a Pi-hole, the network-wide DNS sinkhole that \
@@ -93,36 +81,6 @@ _REPLICATE_INSTRUCTIONS = """\
 that use the secondary get the same answers.
 """
 
-_COMBINED_DESCRIPTION = """\
-Combine this Pi-hole's and the secondary's activity in the last 24 hours, as the network's.
-
-Use it for questions about the whole network, such as how many queries were \
-blocked or how many devices are active: devices may use either Pi-hole, and the \
-other statistics tools see this one only. It adds up the queries and their \
-10-minute history, works out the share blocked from the sums, and counts each \
-device once by IP address, though it used both. `piholes` holds each Pi-hole's \
-own summary, blocking status, messages, updates and FTL uptime in milliseconds, this Pi-hole first; \
-a Pi-hole that didn't answer is in `failed` instead, and the totals leave it \
-out. It changes nothing.\
-"""
-
-_REPLICATE_DESCRIPTION = """\
-Copy this Pi-hole's rules, lists and DNS settings to the secondary Pi-hole, once.
-
-Use it when the user asks to sync the Pi-holes, such as after changing this \
-Pi-hole's domain rules, lists, groups, clients or DNS settings. It copies them \
-as they are now: the secondary doesn't follow later changes, so call it again \
-after them. It replaces the secondary's groups, lists, domain rules and clients with this \
-Pi-hole's, and sets its `dns`, `resolver` and `database` settings, such as \
-local DNS records and upstreams, to this Pi-hole's. The secondary keeps its own \
-passwords, web server, DHCP and NTP settings, the interface, port, listening \
-mode and reply addresses of its DNS server, and settings an environment \
-variable sets there, which the result lists as skipped. It never changes this \
-Pi-hole. The secondary's DNS pauses for a few seconds while FTL restarts, and \
-the gravity update takes up to a few minutes. With application passwords, both \
-Pi-holes need `webserver.api.app_sudo` on, or it fails with an error (403).\
-"""
-
 
 def _allowed(tool: Tool, access: Access) -> bool:
     if tool.read_only:
@@ -142,79 +100,18 @@ def _serves(tool: Tool, areas: Collection[str] | None, access: Access) -> bool:
     return _chosen(tool.tags[0], areas) and _allowed(tool, access)
 
 
-def _serves_replicate(areas: Collection[str] | None, access: Access) -> bool:
-    """Whether the server serves `replicate_to_secondary`, given a secondary.
+def _with_pair_tools(tools: list[Tool], pair_tools: list[Tool]) -> list[Tool]:
+    """Put each of the tool set's tools after the last of its area's.
 
-    It's destructive, as it overwrites the secondary, and in its own area.
+    So `insights_combined_stats` follows the other insights tools, which lead
+    the list, and `replicate_to_secondary`, in an area of its own, comes last.
     """
-    return access is Access.DESTRUCTIVE and _chosen(_REPLICATE, areas)
-
-
-def _combined_tool(api: AsyncPiHole, secondary: AsyncPiHole) -> FastMCPTool:
-    """Build the tool that combines `api`'s and `secondary`'s statistics.
-
-    A ClientX tool belongs to one client, so this one is FastMCP's own.
-    """
-
-    async def insights_combined_stats() -> CombinedStats:
-        try:
-            return await acombine_stats(api, secondary)
-        except (HTTPStatusError, RequestError) as error:
-            # Raised only when neither answered: the primary's error.
-            raise ToolError(f"Neither Pi-hole answered: the primary {reason(error)}.") from error
-
-    return FastMCPTool.from_function(
-        insights_combined_stats,
-        description=_COMBINED_DESCRIPTION,
-        tags={_INSIGHTS},
-        annotations=ToolAnnotations(
-            read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
-        ),
-    )
-
-
-def _replicate_tool(api: AsyncPiHole, secondary: AsyncPiHole) -> FastMCPTool:
-    """Build the tool that replicates `api` onto `secondary`.
-
-    A ClientX tool belongs to one client, so this one is FastMCP's own. Its
-    errors are written for the model, as ClientX's are, and never hold a URL.
-    """
-
-    def which(error: HTTPStatusError | RequestError) -> str:
-        return "secondary" if error.request.url.host == secondary.base_url.host else "primary"
-
-    async def replicate_to_secondary(
-        update_gravity: Annotated[
-            bool,
-            Field(
-                description="Whether to update the secondary's gravity afterwards, so lists it didn't have take "
-                "effect. Without it, they block nothing there until its next update."
-            ),
-        ] = True,
-    ) -> ReplicationReport:
-        try:
-            return await areplicate(api, secondary, update_gravity=update_gravity)
-        except HTTPStatusError as error:
-            status = error.response.status_code
-            if status == 403:
-                raise ToolError(
-                    f"The {which(error)} Pi-hole refused it (403). With application passwords, both Pi-holes need "
-                    "`webserver.api.app_sudo` on."
-                ) from error
-            raise ToolError(f"The {which(error)} Pi-hole answered with an error ({status}).") from error
-        except RequestError as error:
-            raise ToolError(f"Couldn't reach the {which(error)} Pi-hole ({type(error).__name__}).") from error
-        except TimeoutError as error:
-            raise ToolError(str(error)) from error
-
-    return FastMCPTool.from_function(
-        replicate_to_secondary,
-        description=_REPLICATE_DESCRIPTION,
-        tags={_REPLICATE},
-        annotations=ToolAnnotations(
-            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
-        ),
-    )
+    merged = list(tools)
+    for tool in pair_tools:
+        area = tool.tags[0]
+        last = max((i for i, each in enumerate(merged) if each.tags[0] == area), default=len(merged) - 1)
+        merged.insert(last + 1, tool)
+    return merged
 
 
 def create_server(
@@ -253,20 +150,20 @@ def create_server(
         levels = ", ".join(level.value for level in Access)
         raise ValueError(f"Unknown access level: {access}. The levels are {levels}.") from None
     tools = list_tools(api)
-    known = sorted({tool.tags[0] for tool in tools} | {_REPLICATE})
+    # Listing a tool set's tools calls neither client, so `api` stands in for
+    # a secondary: the areas are the same with one or without.
+    known = sorted({tool.tags[0] for tool in tools + list_tools(PiHolePair(api, api))})
     unknown = sorted(set(areas or ()) - set(known))
     if unknown:
         raise ValueError(f"Unknown areas: {', '.join(unknown)}. The areas are {', '.join(known)}.")
+    if secondary is not None:
+        tools = _with_pair_tools(tools, list_tools(PiHolePair(api, secondary)))
     kept = [tool for tool in tools if _serves(tool, areas, access)]
-    served = [fastmcp_tool(tool) for tool in kept]
+    names = {tool.name for tool in kept}
     instructions = _INSTRUCTIONS
-    if secondary is not None and _chosen(_INSIGHTS, areas):
-        # With the other insights tools, which lead the list.
-        insights = sum(tool.tags[0] == _INSIGHTS for tool in kept)
-        served.insert(insights, _combined_tool(api, secondary))
+    if "insights_combined_stats" in names:
         instructions += _COMBINED_INSTRUCTIONS
-    if secondary is not None and _serves_replicate(areas, access):
-        served.append(_replicate_tool(api, secondary))
+    if "replicate_to_secondary" in names:
         instructions += _REPLICATE_INSTRUCTIONS
     clients = [api] if secondary is None else [api, secondary]
 
@@ -278,4 +175,7 @@ def create_server(
                 stack.push_async_callback(client.aclose)
             yield
 
-    return FastMCP("gravitywell", instructions=instructions, version=__version__, tools=served, lifespan=close_clients)
+    tools_served = [fastmcp_tool(tool) for tool in kept]
+    return FastMCP(
+        "gravitywell", instructions=instructions, version=__version__, tools=tools_served, lifespan=close_clients
+    )
