@@ -9,6 +9,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A Pi-hole's error answer is decoded into `ErrorResponse`, from `gravitywell.models`, with `error.key`, `error.message` and `error.hint`: a `clientx.StatusError` holds it in `body`, so `error.body.error.message` gives the Pi-hole's reason. A wrong password at login gives a `SessionResponse` instead, whose new `session.message` is `password incorrect`. A body that's neither, such as a proxy's, leaves `body` as `None`.
+- `gravitywell.config.load_config()` takes `directory=`, the folder to read the saved Pi-holes from, in place of the default one.
+- `gravitywell --config DIR` reads and saves the Pi-holes' `config.toml` and `credentials.toml` in `DIR` itself, for every subcommand: `gravitywell --config DIR setup`, `gravitywell --config DIR mcp`.
+- The environment variable `GRAVITYWELL_CONFIG_DIR` sets the folder of the saved Pi-holes, for `load_config()` and every `gravitywell` command. Like `--config DIR`, the folder is used as given, with no `gravitywell` folder added. gravitywell looks in the first of these that's set:
+  1. `--config DIR`, or `directory=` in Python.
+  2. `$GRAVITYWELL_CONFIG_DIR`.
+  3. `$XDG_CONFIG_HOME/gravitywell`, when `XDG_CONFIG_HOME` is an absolute path.
+  4. `~/.config/gravitywell`.
+
+  See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
+
+### Changed
+
+- **Breaking:** `--env` and `--env-file` are options of `gravitywell` itself, before the subcommand, not of `gravitywell mcp`:
+  - `gravitywell mcp --env` becomes `gravitywell --env mcp`.
+  - `gravitywell mcp --env-file FILE` becomes `gravitywell --env-file FILE mcp`.
+
+  With them, `--pihole secondary` is an error, as the environment names one Pi-hole. `--pihole primary` is allowed now.
+- Every command words its errors the same way, so some of `gravitywell replicate`'s and `gravitywell mcp`'s read differently:
+  - A Pi-hole that can't be reached, or refuses a request, is named by its site, such as `https://pi.lan/`.
+  - With nothing saved, the error names the folder it looked in.
+- **Breaking:** the saved Pi-holes' passwords are in one `credentials.toml`, with a section for each Pi-hole, as in `config.toml`, so more Pi-holes can be saved later. gravitywell no longer reads `primary.env` and `secondary.env`. To move:
+  1. Run `gravitywell setup` again, or `docker compose run --rm setup` in the Docker setup.
+  2. Delete `primary.env` and `secondary.env`, which still hold the passwords.
+
+  See [Saved Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saved-pi-holes).
+- gravitywell depends on `tomli-w` (`tomli-w>=1.0`), a small pure-Python package with no dependencies, which writes the saved Pi-holes' TOML files.
+- **Breaking:** `gravitywell.config.load_config()` loads every saved Pi-hole at once, as a `PiHoleConfigs`, and `load_configs()` is gone:
+  - `load_config()` becomes `load_config().primary`.
+  - `load_config("secondary")` becomes `load_config().secondary`. It's `None` when no secondary is saved, where before it raised `ValueError`.
+  - `load_configs()` becomes `load_config()`.
+
+  It always checks a saved `[secondary]`, so a broken one raises even when you only use the primary.
 
 ### Fixed
 

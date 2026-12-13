@@ -1,25 +1,49 @@
 """The `gravitywell` command, and `python -m gravitywell`.
 
-- `gravitywell setup` saves a primary Pi-hole, and optionally a secondary.
-- `gravitywell replicate` copies the saved primary's rules, lists and settings
-  to the saved secondary.
-- `gravitywell mcp` serves the AI tools over MCP, with the `mcp` extra.
+The root command decides where the Pi-holes come from, once, for every
+subcommand: the saved files, in the folder `--config` names or the default
+one, or with `--env` or `--env-file`, the one Pi-hole the environment names.
 
 `import gravitywell` never imports this package, so the library doesn't load
-click, and `gravitywell mcp` imports `gravitywell.mcp` only when it runs.
+click.
 """
+
+from pathlib import Path
+from typing import Any
 
 import click
 
+from gravitywell._cli.errors import PiHoleGroup
 from gravitywell._cli.mcp import mcp_command
+from gravitywell._cli.pi_holes import PiHoles, Source
 from gravitywell._cli.replicate import replicate_command
 from gravitywell._cli.setup import setup_command
-from gravitywell._cli.shared import CONTEXT
+
+CONTEXT: dict[str, Any] = {"help_option_names": ["-h", "--help"], "max_content_width": 100}
 
 
-@click.group(context_settings=CONTEXT)
-def cli() -> None:
+@click.group(cls=PiHoleGroup, context_settings=CONTEXT)
+@click.option(
+    "--config",
+    type=click.Path(file_okay=False, path_type=Path),
+    metavar="DIR",
+    help="The folder that holds the saved Pi-holes' config.toml and credentials.toml, rather than "
+    "~/.config/gravitywell.",
+)
+@click.option(
+    "--env",
+    is_flag=True,
+    help="Use the Pi-hole PIHOLE_URL names, with PIHOLE_PASSWORD and PIHOLE_VERIFY, rather than the saved ones.",
+)
+@click.option(
+    "--env-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Like --env, but read the variables from a .env file. Variables already set win.",
+)
+@click.pass_context
+def cli(ctx: click.Context, config: Path | None, env: bool, env_file: Path | None) -> None:
     """gravitywell, a third-party client for the Pi-hole v6 REST API."""
+    ctx.obj = PiHoles(Source(config, env, env_file))
 
 
 cli.add_command(setup_command)

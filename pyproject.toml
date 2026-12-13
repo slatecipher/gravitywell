@@ -33,8 +33,10 @@ dependencies = [
     # Imported directly (`PiHoleAuth` is an `httpx2.Auth`), not only through ClientX.
     "httpx2>=2.17.0",
     "pydantic>=2.12.5",
-    # Reads the passwords of saved Pi-holes, for `gravitywell.config.load_config()`.
+    # Reads `gravitywell --env-file`.
     "python-dotenv>=1.1",
+    # Writes the saved Pi-holes; `tomllib` reads them.
+    "tomli-w>=1.0",
 ]
 
 [project.urls]

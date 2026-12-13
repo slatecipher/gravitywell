@@ -1,12 +1,12 @@
 from contextlib import ExitStack
 
 from gravitywell import PiHole, PiHoleAuth, combine_stats
-from gravitywell.config import load_configs
+from gravitywell.config import load_config
 
 with ExitStack() as stack:
     apis = [
         stack.enter_context(PiHole(saved.url, auth=PiHoleAuth(saved.password), verify=saved.verify))
-        for saved in load_configs()
+        for saved in load_config()
     ]
     stats = combine_stats(*apis)
 

@@ -131,8 +131,10 @@ To change both, make the change through each client, or make the change on the p
 from gravitywell import PiHole, PiHoleAuth, replicate
 from gravitywell.config import load_config
 
-primary_config = load_config("primary")
-secondary_config = load_config("secondary")
+configs = load_config()
+if configs.secondary is None:
+    raise SystemExit("Save a secondary Pi-hole with `gravitywell setup` first.")
+primary_config, secondary_config = configs.primary, configs.secondary
 
 with (
     PiHole(
@@ -176,44 +178,41 @@ gravitywell setup
 
 It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
-Then load a saved Pi-hole with `load_config()`, from `gravitywell.config`:
+Then load them with `load_config()`, from `gravitywell.config`:
 
 <!-- docs_src/connecting/saved.py -->
 ```python
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-# A saved Pi-hole: the primary by default, or "secondary".
-config = load_config("secondary")
+# The saved primary, or `.secondary`, which is None when none is saved.
+config = load_config().primary
 
 with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
     print(api.dns.blocking().blocking)
 ```
 
-`load_config()` returns a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#saved-pi-holes) serves them too, with `--pihole`.
+`load_config()` returns a `PiHoleConfigs` of a `primary` and a `secondary`, each a `PiHoleConfig`: the Pi-hole's `url`, its `password`, which the `repr` leaves out, and `verify`, ready for a client's `verify=`. `secondary` is `None` when `config.toml` has no `[secondary]` section, and a `[secondary]` with a wrong value raises, rather than being skipped. It reads only the saved files, not `PIHOLE_URL` or `PIHOLE_PASSWORD`. The [MCP server](mcp.md#saved-pi-holes) serves them too, with `--pihole`.
 
-To load both at once, use `load_configs()`, which returns a `PiHoleConfigs` of a `primary` and a `secondary`, each a `PiHoleConfig`, with `secondary` `None` when none is saved. Iterate over it for each saved Pi-hole:
+Iterate over it for each saved Pi-hole:
 
 <!-- docs_src/connecting/saved_all.py -->
 ```python
 from gravitywell import PiHole, PiHoleAuth
-from gravitywell.config import load_configs
+from gravitywell.config import load_config
 
 # The primary, then the secondary if one is saved.
-for config in load_configs():
+for config in load_config():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
         print(config.url, api.dns.blocking().blocking)
 ```
 
-Its `secondary` is `None` when `config.toml` has no `[secondary]` section. A `[secondary]` with a wrong value raises, as `load_config("secondary")` would, rather than being skipped.
-
-setup saves the files in `~/.config/gravitywell`, or in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path, and makes the folder and the files readable only by you. Run it again to change them: it asks before replacing them, and removes `secondary.env` when there's no secondary anymore. To write the files by hand instead:
+setup saves the files in `$GRAVITYWELL_CONFIG_DIR` when that variable is set, else in `$XDG_CONFIG_HOME/gravitywell` when that variable holds an absolute path, else in `~/.config/gravitywell`, and makes the folder and the files readable only by you. `load_config()` reads the same folder, or the one its `directory=` names. Run it again to change them: it asks before replacing them. To write the files by hand instead:
 
 | File | What it holds |
 |---|---|
 | `config.toml` | A section for each Pi-hole, with its `url` and `verify`. |
-| `primary.env` | The primary's password, as `PIHOLE_PASSWORD='...'`. |
-| `secondary.env` | The secondary's password, if there's a secondary. |
+| `credentials.toml` | A section for each Pi-hole, of the same name, with its `password`. Keep it readable only by you. |
 
 ```toml
 [primary]
@@ -225,9 +224,18 @@ url = "https://pi.hole"
 verify = "tls_ca.crt"  # true, false, or a CA file, relative to this folder or absolute
 ```
 
-Each section needs both keys, so a misspelled key is an error rather than a default. `url` is an `http://` or `https://` URL, and a CA file in `verify` is the Pi-hole's certificate authority: see [HTTPS](#https), which also explains why Python 3.13 and later refuse the one a Pi-hole creates. Put each password in single quotes, which keep a `$`, `#` or space as part of it, and inside them write a `'` as `\'` and a `\` as `\\`.
+```toml
+# credentials.toml
+[primary]
+password = "..."
 
-A missing file raises `FileNotFoundError`, and a wrong value raises `ValueError`, each naming the file to fix: `load_config("secondary")` without a `[secondary]` section, for one.
+[secondary]
+password = "..."
+```
+
+Each section needs both keys, so a misspelled key is an error rather than a default. `url` is an `http://` or `https://` URL, and a CA file in `verify` is the Pi-hole's certificate authority: see [HTTPS](#https), which also explains why Python 3.13 and later refuse the one a Pi-hole creates. Write each password as a TOML string: in single quotes it's read as written, unless it holds a `'`; in double quotes, write a `"` as `\"` and a `\` as `\\`.
+
+A missing file raises `FileNotFoundError`, and a wrong value raises `ValueError`, each naming the file to fix: a `config.toml` without a `[primary]` section, for one.
 
 ## HTTPS
 

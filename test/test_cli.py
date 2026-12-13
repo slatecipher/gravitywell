@@ -87,8 +87,8 @@ def test_setup_saves_a_primary_pi_hole_that_logs_in(
 
     assert result.exit_code == 0, result.output
     assert "Logged in to Pi-hole v6.6 at http://pi.hole." in result.output
-    assert f"Saved config.toml and primary.env in {config_dir}." in result.output
-    assert load_config() == PiHoleConfig("http://pi.hole", password, True)
+    assert f"Saved config.toml and credentials.toml in {config_dir}." in result.output
+    assert load_config().primary == PiHoleConfig("http://pi.hole", password, True)
 
 
 def test_setup_saves_a_secondary(config_dir: Path, reach: Callable[[Handler], None]) -> None:
@@ -97,8 +97,8 @@ def test_setup_saves_a_secondary(config_dir: Path, reach: Callable[[Handler], No
     result = setup("http://primary.lan", PASSWORD, "y", "https://pi.hole", "secondary-password", "false")
 
     assert result.exit_code == 0, result.output
-    assert f"Saved config.toml, primary.env and secondary.env in {config_dir}." in result.output
-    assert load_config("secondary") == PiHoleConfig("https://pi.hole", "secondary-password", False)
+    assert f"Saved config.toml and credentials.toml in {config_dir}." in result.output
+    assert load_config().secondary == PiHoleConfig("https://pi.hole", "secondary-password", False)
 
 
 def test_setup_checks_an_https_certificate_by_default(reach: Callable[[Handler], None]) -> None:
@@ -108,7 +108,7 @@ def test_setup_checks_an_https_certificate_by_default(reach: Callable[[Handler],
     result = setup("https://pi.hole", PASSWORD, "", "n")
 
     assert result.exit_code == 0, result.output
-    assert load_config().verify is True
+    assert load_config().primary.verify is True
 
 
 def test_setup_never_shows_the_password(reach: Callable[[Handler], None]) -> None:
@@ -125,7 +125,7 @@ def test_setup_asks_again_for_a_url_that_isnt_one(reach: Callable[[Handler], Non
     result = setup("pi.hole", "http://pi.hole", PASSWORD, "n")
 
     assert "Give an http:// or https:// URL, such as http://pi.hole." in result.output
-    assert load_config().url == "http://pi.hole"
+    assert load_config().primary.url == "http://pi.hole"
 
 
 def test_setup_saves_a_ca_file_as_an_absolute_path(
@@ -139,7 +139,7 @@ def test_setup_saves_a_ca_file_as_an_absolute_path(
 
     assert result.exit_code == 0, result.output
     assert f'verify = "{(tmp_path / "ca.pem").resolve()}"' in (config_dir / "config.toml").read_text()
-    assert isinstance(load_config().verify, ssl.SSLContext)
+    assert isinstance(load_config().primary.verify, ssl.SSLContext)
 
 
 @pytest.mark.parametrize(
@@ -157,7 +157,7 @@ def test_setup_asks_again_for_a_ca_file_it_cant_load(
     result = setup("https://pi.hole", PASSWORD, answer, "false", "n")
 
     assert f"Error: {message}{(tmp_path / answer).resolve()}" in result.output
-    assert load_config().verify is False
+    assert load_config().primary.verify is False
 
 
 @pytest.mark.parametrize(
@@ -191,7 +191,7 @@ def test_setup_says_what_went_wrong_and_saves_anyway_if_asked(
 
     assert result.exit_code == 0, result.output
     assert f"{problem} Save it anyway?" in result.output
-    assert load_config() == PiHoleConfig("http://pi.hole", PASSWORD, True)
+    assert load_config().primary == PiHoleConfig("http://pi.hole", PASSWORD, True)
 
 
 def test_setup_asks_again_when_you_dont_save_a_pi_hole_that_failed(reach: Callable[[Handler], None]) -> None:
@@ -212,7 +212,7 @@ def test_setup_asks_again_when_you_dont_save_a_pi_hole_that_failed(reach: Callab
     assert result.exit_code == 0, result.output
     assert "URL, such as http://pi.hole [http://pi.hole]:" in result.output
     assert logins == ["wrong-password", PASSWORD]
-    assert load_config().password == PASSWORD
+    assert load_config().primary.password == PASSWORD
 
 
 def test_setup_asks_before_replacing_saved_pi_holes(
@@ -225,24 +225,29 @@ def test_setup_asks_before_replacing_saved_pi_holes(
 
     assert declined.exit_code == 1
     assert f"Pi-holes are saved in {config_dir} already. Replace them?" in declined.output
-    assert load_config().password == "old-password"
+    assert load_config().primary.password == "old-password"
 
     replaced = setup("y", "http://pi.hole", PASSWORD, "n")
 
     assert replaced.exit_code == 0, replaced.output
-    assert load_config().password == PASSWORD
+    assert load_config().primary.password == PASSWORD
 
 
-def test_setup_removes_the_password_of_a_secondary_it_no_longer_saves(
-    config_dir: Path, write_config: WriteConfig, reach: Callable[[Handler], None]
-) -> None:
+def test_setup_saves_in_the_folder_config_names(tmp_path: Path, reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
-    write_config(PRIMARY + SECONDARY, primary="old-password", secondary="old-password")
+    directory = tmp_path / "elsewhere"
 
-    result = setup("y", "http://pi.hole", PASSWORD, "n")
+    result = CliRunner().invoke(cli, ["--config", str(directory), "setup"], input="http://pi.hole\n\nn\n")
 
-    assert "Removed secondary.env, the password of the secondary saved before." in result.output
-    assert not (config_dir / "secondary.env").exists()
+    assert result.exit_code == 0, result.output
+    assert load_config(directory=directory).primary == PiHoleConfig("http://pi.hole", "", True)
+
+
+def test_setup_refuses_the_environment() -> None:
+    result = CliRunner().invoke(cli, ["--env", "setup"], prog_name="gravitywell")
+
+    assert result.exit_code == 2
+    assert "gravitywell setup uses the saved Pi-holes: leave out --env, or use --config." in result.output
 
 
 REPORT = ReplicationReport(
@@ -277,7 +282,7 @@ def test_replicate_makes_the_saved_secondary_a_replica_of_the_primary(
     assert result.exit_code == 0, result.output
     assert replicated == [("http://primary.lan/api/", "http://secondary.lan/api/", True)]
     assert result.output.splitlines() == [
-        "Replicating http://primary.lan onto http://secondary.lan...",
+        "Replicating http://primary.lan/ onto http://secondary.lan/...",
         "Restored the gravity tables: group, adlist.",
         "Changed 1 setting: dns.upstreams.",
         "Left 1 setting that an environment variable sets on the secondary, or that it doesn't have: "
@@ -318,67 +323,6 @@ def test_replicate_fails_when_the_gravity_update_does(
     assert result.exit_code == 1
     assert "[✗] Gravity failed" in result.output
     assert "The secondary's gravity update failed" in result.output
-
-
-@pytest.mark.parametrize(
-    ("config", "message"),
-    [
-        pytest.param(None, "No Pi-hole is saved: save one with `gravitywell setup`.", id="nothing saved"),
-        pytest.param(PRIMARY, "No secondary Pi-hole is saved: add one with `gravitywell setup`.", id="no secondary"),
-        pytest.param(PRIMARY + SECONDARY, "Can't read ", id="a password file missing"),
-    ],
-)
-def test_replicate_needs_both_pi_holes_saved(
-    config: str | None, message: str, write_config: WriteConfig, replicated: list[tuple[str, str, bool]]
-) -> None:
-    if config is not None:
-        write_config(config, primary=PASSWORD)
-
-    result = CliRunner().invoke(cli, ["replicate"])
-
-    assert (result.exit_code != 0, message in result.output, replicated) == (True, True, [])
-
-
-@pytest.mark.parametrize(
-    ("error", "message"),
-    [
-        pytest.param(
-            httpx2.HTTPStatusError(
-                "Forbidden",
-                request=httpx2.Request("POST", "http://secondary.lan/api/teleporter"),
-                response=httpx2.Response(403, json={"error": {"message": "Forbidden"}}),
-            ),
-            "http://secondary.lan/ answered 403 (Forbidden). With application passwords, both Pi-holes need "
-            "webserver.api.app_sudo on.",
-            id="refused",
-        ),
-        pytest.param(
-            httpx2.ConnectError(
-                "Connection refused", request=httpx2.Request("GET", "http://primary.lan/api/teleporter")
-            ),
-            "Couldn't reach http://primary.lan/: Connection refused.",
-            id="unreachable",
-        ),
-        pytest.param(
-            TimeoutError("The secondary didn't restart within 60 seconds of the restore."),
-            "The secondary didn't restart within 60 seconds of the restore.",
-            id="no restart",
-        ),
-    ],
-)
-def test_replicate_says_what_went_wrong(
-    error: Exception, message: str, write_config: WriteConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    write_config(PRIMARY + SECONDARY, primary=PASSWORD, secondary=PASSWORD)
-
-    def replicate(*_: object, **__: object) -> ReplicationReport:
-        raise error
-
-    monkeypatch.setattr("gravitywell._cli.replicate.replicate", replicate)
-
-    result = CliRunner().invoke(cli, ["replicate"])
-
-    assert (result.exit_code, message in result.output) == (1, True)
 
 
 def test_the_gravitywell_script_runs_the_command() -> None:

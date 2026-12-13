@@ -1,7 +1,7 @@
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-config = load_config()  # the Pi-hole `gravitywell setup` saved
+config = load_config().primary  # the Pi-hole `gravitywell setup` saved
 auth = PiHoleAuth(config.password)  # an application password
 
 with PiHole(config.url, auth=auth, verify=config.verify) as api:
