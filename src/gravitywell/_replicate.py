@@ -14,10 +14,18 @@ from typing import cast
 
 import anyio
 import httpx2
+from clientx import raise_for_status
 from pydantic import JsonValue
 
 from gravitywell._client import AsyncPiHole, PiHole
-from gravitywell.models import ConfigSetting, GravityUpdate, ReplicationReport, RestoreParts, RestoreResponse
+from gravitywell.models import (
+    ConfigSetting,
+    ErrorResponse,
+    GravityUpdate,
+    ReplicationReport,
+    RestoreParts,
+    RestoreResponse,
+)
 
 # The settings topics a replica copies. The others stay the secondary's own:
 # `webserver` (its passwords, port and TLS), `dhcp`, `ntp`, `files`, `misc`
@@ -152,8 +160,9 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
         update.
 
     Raises:
-        httpx2.HTTPStatusError: If a Pi-hole answers with an error. A failure
-            after the restore leaves the secondary's gravity tables replaced.
+        clientx.StatusError: If a Pi-hole answers with an error, its `body`
+            an `ErrorResponse`. A failure after the restore leaves the
+            secondary's gravity tables replaced.
         TimeoutError: If the secondary doesn't restart within a minute of
             the restore.
     """
@@ -165,7 +174,7 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
     gravity = secondary.action.update_gravity() if update_gravity else None
     # Last, as a change that restarts FTL would interrupt the gravity update.
     if changes:
-        secondary.request("PATCH", "config", json=_body(changes)).raise_for_status()
+        raise_for_status(secondary.request("PATCH", "config", json=_body(changes)), error_model=ErrorResponse)
     return _report(restored, changes, skipped, gravity)
 
 
@@ -183,8 +192,9 @@ async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gra
         update.
 
     Raises:
-        httpx2.HTTPStatusError: If a Pi-hole answers with an error. A failure
-            after the restore leaves the secondary's gravity tables replaced.
+        clientx.StatusError: If a Pi-hole answers with an error, its `body`
+            an `ErrorResponse`. A failure after the restore leaves the
+            secondary's gravity tables replaced.
         TimeoutError: If the secondary doesn't restart within a minute of
             the restore.
     """
@@ -195,5 +205,5 @@ async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gra
     await _await_restart(secondary, uptime)
     gravity = await secondary.action.update_gravity() if update_gravity else None
     if changes:
-        (await secondary.request("PATCH", "config", json=_body(changes))).raise_for_status()
+        raise_for_status(await secondary.request("PATCH", "config", json=_body(changes)), error_model=ErrorResponse)
     return _report(restored, changes, skipped, gravity)

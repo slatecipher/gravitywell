@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `replicate()` and `areplicate()` raise `clientx.StatusError` when the secondary refuses the change of settings, with the Pi-hole's reason decoded in `error.body`, as every other request does. Before, that one request raised httpx2's plain `HTTPStatusError`, without `body`.
 - A failed login raises `clientx.StatusError`, as a failed request does, so `except clientx.StatusError` catches it too. Before, `PiHoleAuth` raised httpx2's plain `HTTPStatusError`. `StatusError` is an `httpx2.HTTPStatusError`, so code that catches that still catches a failed login. gravitywell requires ClientX 0.16.0 (`clientx>=0.16.0`), for its `raise_for_status()`.
 
 ## [0.7.2] - 2026-12-11

@@ -4,9 +4,10 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from clientx import StatusError
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth, areplicate, replicate
-from gravitywell.models import ReplicationReport
+from gravitywell.models import ErrorResponse, ReplicationReport
 
 PASSWORD = "app-password"
 ARCHIVE = b"PK\x03\x04" + b"\x00" * 64
@@ -99,15 +100,22 @@ def ftl(uptime: float) -> dict[str, object]:
 
 
 def pi_hole(
-    topics: Mapping[str, Settings], sent: list[httpx2.Request], env: Collection[str] = (), *, restarts: bool = True
+    topics: Mapping[str, Settings],
+    sent: list[httpx2.Request],
+    env: Collection[str] = (),
+    *,
+    restarts: bool = True,
+    refuses_changes: bool = False,
 ) -> httpx2.MockTransport:
     """A Pi-hole with these settings, which records each request in `sent`.
 
     After a restore, it refuses a connection, as FTL does while it restarts,
     then reports a lower uptime, unless it never `restarts`. It answers a read
-    of a topic it has no settings for with an error (500).
+    of a topic it has no settings for with an error (500), and a change of
+    settings with one (400) if it `refuses_changes`.
     """
     restored: list[bool] = []
+    change = (400, REFUSED_CHANGE) if refuses_changes else (200, {"config": {}, "took": 0.01})
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
@@ -127,13 +135,19 @@ def pi_hole(
         if (request.method, path) == ("POST", "/api/action/gravity"):
             return httpx2.Response(200, text="  [✓] Done.\n", headers={"Content-Type": "text/plain"})
         if (request.method, path) == ("PATCH", "/api/config"):
-            return httpx2.Response(200, json={"config": {}, "took": 0.01})
+            return httpx2.Response(change[0], json=change[1])
         topic = path.removeprefix("/api/config/")
         if topic not in topics:
             return httpx2.Response(500, json={"error": {"key": "server_error", "message": "Oops", "hint": None}})
         return httpx2.Response(200, json=detailed(topic, topics[topic], env))
 
     return httpx2.MockTransport(handler)
+
+
+REFUSED_CHANGE = {
+    "error": {"key": "bad_request", "message": "Config item is invalid", "hint": "dns.upstreams"},
+    "took": 0.001,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -284,6 +298,34 @@ async def test_areplicate_gives_up_on_a_secondary_that_does_not_restart(monkeypa
     ):
         with pytest.raises(TimeoutError, match="didn't restart"):
             await areplicate(primary, api)
+
+
+def test_a_refused_change_of_settings_raises_status_error_with_the_pi_hole_s_reason() -> None:
+    with (
+        PiHole("http://primary.lan", auth=PiHoleAuth(PASSWORD), transport=pi_hole(PRIMARY, [])) as primary,
+        PiHole(
+            "http://secondary.lan", auth=PiHoleAuth(PASSWORD), transport=pi_hole(SECONDARY, [], refuses_changes=True)
+        ) as secondary,
+        pytest.raises(StatusError) as error,
+    ):
+        replicate(primary, secondary)
+
+    assert error.value.response.status_code == 400
+    assert error.value.body == ErrorResponse.model_validate(REFUSED_CHANGE)
+
+
+@pytest.mark.anyio
+async def test_a_refused_change_of_settings_raises_status_error_on_areplicate_too() -> None:
+    async with (
+        AsyncPiHole("http://primary.lan", auth=PiHoleAuth(PASSWORD), transport=pi_hole(PRIMARY, [])) as primary,
+        AsyncPiHole(
+            "http://secondary.lan", auth=PiHoleAuth(PASSWORD), transport=pi_hole(SECONDARY, [], refuses_changes=True)
+        ) as secondary,
+    ):
+        with pytest.raises(StatusError) as error:
+            await areplicate(primary, secondary)
+
+    assert error.value.body == ErrorResponse.model_validate(REFUSED_CHANGE)
 
 
 @pytest.mark.anyio
