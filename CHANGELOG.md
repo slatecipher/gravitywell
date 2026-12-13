@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The `gravitywell` command's errors give the Pi-hole's own reason from the error ClientX decodes, so a refused login says why, such as `answered 401 (password incorrect)`, where it said `(Unauthorized)`.
 - `replicate()` and `areplicate()` change the secondary's settings with `update_unchecked()`, so a refused change raises `clientx.StatusError` with the Pi-hole's reason decoded in `error.body`, as every other request does. Before, that one raw request raised httpx2's plain `HTTPStatusError`, without `body`.
 - A failed login raises `clientx.StatusError`, as a failed request does, so `except clientx.StatusError` catches it too. Before, `PiHoleAuth` raised httpx2's plain `HTTPStatusError`. `StatusError` is an `httpx2.HTTPStatusError`, so code that catches that still catches a failed login. gravitywell requires ClientX 0.16.0 (`clientx>=0.16.0`), for its `raise_for_status()`.
 

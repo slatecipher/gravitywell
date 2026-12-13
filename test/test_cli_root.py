@@ -6,10 +6,12 @@ import click
 import httpx2
 import pytest
 from click.testing import CliRunner, Result
+from clientx import StatusError
 
 from gravitywell import PiHole
 from gravitywell._cli import cli
 from gravitywell._cli.pi_holes import PiHoles, pass_pi_holes
+from gravitywell.models import ErrorResponse, SessionResponse
 
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "http://secondary.lan"\nverify = true\n'
@@ -273,14 +275,40 @@ REQUEST = httpx2.Request("PATCH", "https://pi.lan/api/config?detailed=true")
     ("error", "message"),
     [
         pytest.param(
-            httpx2.HTTPStatusError(
+            StatusError(
                 "Forbidden",
                 request=REQUEST,
-                response=httpx2.Response(403, json={"error": {"message": "Unable to change configuration"}}),
+                response=httpx2.Response(403),
+                body=ErrorResponse.model_validate(
+                    {
+                        "error": {"key": "forbidden", "message": "Unable to change configuration", "hint": None},
+                        "took": 0,
+                    }
+                ),
             ),
             "https://pi.lan/ answered 403 (Unable to change configuration). With an application password, the "
             "Pi-hole needs webserver.api.app_sudo on.",
             id="refused",
+        ),
+        pytest.param(
+            StatusError(
+                "Unauthorized",
+                request=httpx2.Request("POST", "https://pi.lan/api/auth"),
+                response=httpx2.Response(401),
+                body=SessionResponse.model_validate(
+                    {
+                        "session": {"sid": None, "message": "password incorrect"},
+                        "took": 0,
+                    }
+                ),
+            ),
+            "https://pi.lan/ answered 401 (password incorrect).",
+            id="login refused",
+        ),
+        pytest.param(
+            StatusError("Bad gateway", request=REQUEST, response=httpx2.Response(502), body=None),
+            "https://pi.lan/ answered 502 (Bad Gateway).",
+            id="body not the Pi-hole's",
         ),
         pytest.param(
             httpx2.HTTPStatusError("Server error", request=REQUEST, response=httpx2.Response(500, text="oops")),

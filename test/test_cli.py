@@ -165,7 +165,13 @@ def test_setup_asks_again_for_a_ca_file_it_cant_load(
     [
         pytest.param(failing("/api/auth", REFUSED), "The Pi-hole refused the password.", id="refused"),
         pytest.param(
-            failing("/api/info/version", httpx2.Response(500, json={"error": {"message": "Database locked"}})),
+            failing(
+                "/api/info/version",
+                httpx2.Response(
+                    500,
+                    json={"error": {"key": "database_error", "message": "Database locked", "hint": None}, "took": 0},
+                ),
+            ),
             "http://pi.hole answered 500 (Database locked). Is it a Pi-hole v6?",
             id="Pi-hole error",
         ),

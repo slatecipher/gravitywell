@@ -101,7 +101,7 @@ def _check(url: str, password: str, verify: bool | Path) -> str | None:
     except HTTPStatusError as error:
         if error.response.status_code == 401:
             return "The Pi-hole refused the password."
-        return f"{url} answered {error.response.status_code} ({reason(error.response)}). Is it a Pi-hole v6?"
+        return f"{url} answered {error.response.status_code} ({reason(error)}). Is it a Pi-hole v6?"
     except RequestError as error:
         # Some errors, such as timeouts, have no message.
         return f"Couldn't reach {url}: {str(error) or type(error).__name__}."

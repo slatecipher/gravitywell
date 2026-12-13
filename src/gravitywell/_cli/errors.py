@@ -7,7 +7,10 @@ root command's class, says what went wrong, once, for all of them.
 from typing import Any
 
 import click
-from httpx2 import URL, HTTPStatusError, RequestError, Response
+from clientx import StatusError
+from httpx2 import URL, HTTPStatusError, RequestError
+
+from gravitywell.models import ErrorResponse, SessionResponse
 
 _APP_SUDO = "With an application password, the Pi-hole needs webserver.api.app_sudo on."
 
@@ -20,7 +23,7 @@ class PiHoleGroup(click.Group):
             return super().invoke(ctx)
         except HTTPStatusError as error:
             status = error.response.status_code
-            message = f"{site(error.request.url)} answered {status} ({reason(error.response)})."
+            message = f"{site(error.request.url)} answered {status} ({reason(error)})."
             raise click.ClickException(f"{message} {_APP_SUDO}" if status == 403 else message) from error
         except RequestError as error:
             # Some errors, such as timeouts, have no message.
@@ -30,12 +33,19 @@ class PiHoleGroup(click.Group):
             raise click.ClickException(str(error) or "A Pi-hole took too long to answer.") from error
 
 
-def reason(response: Response) -> str:
-    """Return the Pi-hole's reason for an error, or the status's name."""
-    try:
-        return str(response.json()["error"]["message"])
-    except (ValueError, KeyError, TypeError):
-        return response.reason_phrase
+def reason(error: HTTPStatusError) -> str:
+    """Return the Pi-hole's reason for an error, or the status's name.
+
+    The reason is in the body ClientX decoded: an `ErrorResponse`, or for a
+    failed login, a `SessionResponse`. A body that's neither, such as a
+    proxy's error page, gives the status's name.
+    """
+    body = error.body if isinstance(error, StatusError) else None
+    if isinstance(body, ErrorResponse):
+        return body.error.message
+    if isinstance(body, SessionResponse) and body.session.message:
+        return body.session.message
+    return error.response.reason_phrase
 
 
 def site(url: URL) -> URL:
