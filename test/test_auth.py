@@ -7,6 +7,7 @@ import pytest
 from clientx import StatusError
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
+from gravitywell.models import ErrorResponse, SessionResponse
 
 BASE_URL = "http://pi.hole"
 PASSWORD = "app-password"
@@ -21,7 +22,8 @@ type Call = tuple[str, str, str | None]
 
 
 def session_body(sid: str | None, *, valid: bool = True) -> dict[str, Any]:
-    session = {"valid": valid, "totp": False, "sid": sid, "csrf": None, "validity": 1800, "message": None}
+    message = "password correct" if valid else "password incorrect"
+    session = {"valid": valid, "totp": False, "sid": sid, "csrf": None, "validity": 1800, "message": message}
     return {"session": session, "took": 0.003}
 
 
@@ -139,8 +141,20 @@ def test_a_failed_login_raises_a_status_error_with_the_login_response() -> None:
         client(fake, password=WRONG_PASSWORD).info.version()
 
     assert raised.value.response.request.url.path == "/api/auth"
-    assert raised.value.response.json()["session"]["valid"] is False
+    assert isinstance(raised.value.body, SessionResponse)
+    assert raised.value.body.session.message == "password incorrect"
     assert fake.calls() == [LOGIN]
+
+
+def test_a_login_refused_with_the_pi_hole_s_error_body_holds_it() -> None:
+    too_many = {"error": {"key": "too_many_requests", "message": "Too many requests", "hint": None}, "took": 0.0}
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(429, json=too_many))
+
+    with pytest.raises(StatusError) as raised:
+        PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=transport).info.version()
+
+    assert isinstance(raised.value.body, ErrorResponse)
+    assert raised.value.body.error.key == "too_many_requests"
 
 
 def test_a_password_function_is_called_at_each_login() -> None:

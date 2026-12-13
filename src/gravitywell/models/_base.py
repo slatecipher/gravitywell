@@ -47,6 +47,24 @@ class BaseResponse(BaseModel):
     took: float = Field(description="Seconds the Pi-hole took to process the request.")
 
 
+class ErrorDetail(BaseModel):
+    """What went wrong, as the Pi-hole explains an error."""
+
+    key: str = Field(description="The kind of error, such as `unauthorized`, `forbidden` or `bad_request`.")
+    message: str = Field(description="What went wrong, such as `Unauthorized`.")
+    hint: str | None = Field(description="More detail, or `null`.")
+
+
+class ErrorResponse(BaseResponse):
+    """The body of the Pi-hole's answer with an error status.
+
+    Every endpoint answers an error this way, and a `clientx.StatusError`
+    holds it in `body`. A failed login answers with a `SessionResponse` instead.
+    """
+
+    error: ErrorDetail
+
+
 class ProcessedItem(BaseModel):
     """An item a write saved."""
 

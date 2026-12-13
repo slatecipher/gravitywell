@@ -11,6 +11,7 @@ class Session(BaseModel):
     """A login session on the Pi-hole."""
 
     sid: str | None = Field(description="The session ID, or `null` if the Pi-hole has no password.")
+    message: str | None = Field(None, description="The Pi-hole's word on the login, such as `password incorrect`.")
 
 
 class SessionResponse(BaseResponse):

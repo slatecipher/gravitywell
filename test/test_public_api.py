@@ -106,6 +106,8 @@ def test_models_exports() -> None:
             "DomainRuleKey",
             "DomainsResponse",
             "EnabledCount",
+            "ErrorDetail",
+            "ErrorResponse",
             "ExtendedDnsError",
             "FtlInfo",
             "FtlInfoResponse",
