@@ -6,13 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
 - `api.config.update_unchecked(changes)`, sync and async: `update()` without its checks, for code that knows the settings it changes. It takes any setting, the lists with methods of their own and `dns.port` included, in one `PATCH`, all or none, without reading the config first. It's not an AI tool. See [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md).
 - A Pi-hole's error answer is decoded into `ErrorResponse`, from `gravitywell.models`, with `error.key`, `error.message` and `error.hint`: a `clientx.StatusError` holds it in `body`, so `error.body.error.message` gives the Pi-hole's reason. A wrong password at login gives a `SessionResponse` instead, whose new `session.message` is `password incorrect`. A body that's neither, such as a proxy's, leaves `body` as `None`.
-- `gravitywell.config.load_config()` takes `directory=`, the folder to read the saved Pi-holes from, in place of the default one.
-- `gravitywell --config DIR` reads and saves the Pi-holes' `config.toml` and `credentials.toml` in `DIR` itself, for every subcommand: `gravitywell --config DIR setup`, `gravitywell --config DIR mcp`.
-- The environment variable `GRAVITYWELL_CONFIG_DIR` sets the folder of the saved Pi-holes, for `load_config()` and every `gravitywell` command. Like `--config DIR`, the folder is used as given, with no `gravitywell` folder added. gravitywell looks in the first of these that's set:
+- `gravitywell.config.load_config()` takes an optional `directory=`, the folder to read the saved Pi-holes from, in place of the default one.
+- An optional `--config DIR`, given before the subcommand, reads and saves the Pi-holes' `config.toml` and `credentials.toml` in `DIR` itself, in place of the default folder, for every subcommand: `gravitywell --config DIR setup`, `gravitywell --config DIR mcp`. Without it, the saved Pi-holes stay where they were.
+- An optional environment variable, `GRAVITYWELL_CONFIG_DIR`, chooses another folder for the saved Pi-holes, for `load_config()` and every `gravitywell` command. Without it, they stay where they were. Like `--config DIR`, the folder is used as given, with no `gravitywell` folder added. gravitywell uses the first of these that's set:
   1. `--config DIR`, or `directory=` in Python.
   2. `$GRAVITYWELL_CONFIG_DIR`.
   3. `$XDG_CONFIG_HOME/gravitywell`, when `XDG_CONFIG_HOME` is an absolute path.
@@ -164,7 +166,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.clients`, the clients the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and the groups they're in: `list()`, `get()`, `add()` (one or several, reporting which were saved), `update()`, `delete()`, `batch.delete()`, and `suggestions()` for devices seen but not configured yet (`/api/clients`).
 - `gravitywell.PIHOLE_VERSIONS`, the Pi-hole release gravitywell was modeled on and tested against: core v6.6, web v6.6.1 and FTL v6.9, keyed by component as `api.info.version()` names them.
 
-[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/slatecipher/gravitywell/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/slatecipher/gravitywell/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/slatecipher/gravitywell/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/slatecipher/gravitywell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/slatecipher/gravitywell/compare/v0.6.1...v0.7.0
