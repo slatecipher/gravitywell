@@ -85,6 +85,8 @@ They cover the settings it's safe to hand to a script or an AI model:
 
 Within those, `update()` refuses `dns.port` and `dns.interface`, which could stop devices reaching the Pi-hole, and the lists that have methods of their own. Every other key raises an `ArgumentError` before anything is sent. The web server, its passwords and `app_sudo`, file paths and the rest of `misc` are out of reach on purpose: a change there could lock you out of the Pi-hole, or stop its DNS. Change them in the web interface.
 
+Code that knows what it's changing, such as [`replicate()`](connecting.md#replicas), can use `update_unchecked(changes)` instead: the same change, all or none, without those checks, so it takes any setting, the lists and `dns.port` included, and doesn't read the config first. It's not an AI tool, so a model never gets it. Pi-hole still rejects an invalid value with a `400`, but skips an unknown setting silently, which `update()` would have refused.
+
 - Pi-hole rejects an invalid value, or a change to a setting an environment variable sets, with a `400` that names it, and changes nothing.
 - Turning the DHCP server on (`dhcp.active`) where the router serves DHCP too gives devices conflicting addresses: turn the router's off first.
 
@@ -97,4 +99,4 @@ Within those, `update()` refuses `dns.port` and `dns.interface`, which could sto
 | `set_upstreams()` | Yes |
 | `add_reverse_server()`, `delete_reverse_server()` | Yes |
 | `add_static_lease()`, `delete_static_lease()` | Yes |
-| `update()` | Once, if a setting it changes has `restarts_ftl` |
+| `update()`, `update_unchecked()` | Once, if a setting it changes has `restarts_ftl` |

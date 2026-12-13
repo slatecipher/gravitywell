@@ -10,14 +10,19 @@ such as the interface DNS listens on.
 
 import time
 from collections.abc import Iterable
-from typing import cast
 
 import anyio
 import httpx2
 from pydantic import JsonValue
 
 from gravitywell._client import AsyncPiHole, PiHole
-from gravitywell.models import ConfigSetting, GravityUpdate, ReplicationReport, RestoreParts, RestoreResponse
+from gravitywell.models import (
+    ConfigSetting,
+    GravityUpdate,
+    ReplicationReport,
+    RestoreParts,
+    RestoreResponse,
+)
 
 # The settings topics a replica copies. The others stay the secondary's own:
 # `webserver` (its passwords, port and TLS), `dhcp`, `ntp`, `files`, `misc`
@@ -59,18 +64,6 @@ def _changes(
         else:
             changes[setting.key] = setting.value
     return changes, skipped
-
-
-def _body(changes: dict[str, JsonValue]) -> dict[str, object]:
-    """Nest dotted keys as a `PATCH /api/config` takes them."""
-    config: dict[str, object] = {}
-    for key, value in changes.items():
-        *groups, name = key.split(".")
-        node = config
-        for group in groups:
-            node = cast("dict[str, object]", node.setdefault(group, {}))
-        node[name] = value
-    return {"config": config}
 
 
 def _report(
@@ -152,8 +145,9 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
         update.
 
     Raises:
-        httpx2.HTTPStatusError: If a Pi-hole answers with an error. A failure
-            after the restore leaves the secondary's gravity tables replaced.
+        clientx.StatusError: If a Pi-hole answers with an error, its `body`
+            an `ErrorResponse`. A failure after the restore leaves the
+            secondary's gravity tables replaced.
         TimeoutError: If the secondary doesn't restart within a minute of
             the restore.
     """
@@ -165,7 +159,7 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
     gravity = secondary.action.update_gravity() if update_gravity else None
     # Last, as a change that restarts FTL would interrupt the gravity update.
     if changes:
-        secondary.request("PATCH", "config", json=_body(changes)).raise_for_status()
+        secondary.config.update_unchecked(changes)
     return _report(restored, changes, skipped, gravity)
 
 
@@ -183,8 +177,9 @@ async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gra
         update.
 
     Raises:
-        httpx2.HTTPStatusError: If a Pi-hole answers with an error. A failure
-            after the restore leaves the secondary's gravity tables replaced.
+        clientx.StatusError: If a Pi-hole answers with an error, its `body`
+            an `ErrorResponse`. A failure after the restore leaves the
+            secondary's gravity tables replaced.
         TimeoutError: If the secondary doesn't restart within a minute of
             the restore.
     """
@@ -195,5 +190,5 @@ async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gra
     await _await_restart(secondary, uptime)
     gravity = await secondary.action.update_gravity() if update_gravity else None
     if changes:
-        (await secondary.request("PATCH", "config", json=_body(changes))).raise_for_status()
+        await secondary.config.update_unchecked(changes)
     return _report(restored, changes, skipped, gravity)

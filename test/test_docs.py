@@ -95,27 +95,38 @@ def test_the_docs_name_the_pihole_release_gravitywell_was_modeled_on() -> None:
         assert release in (ROOT / page).read_text(), page
 
 
-def _methods(resource: object, path: str) -> Iterator[str]:
+def _methods(resource: object, path: str, own: set[type]) -> Iterator[str]:
+    """Yield a resource's public methods, and its nested resources'.
+
+    It skips a nested resource of a type in `own`, the client's own resources,
+    which a resource such as `insights` declares to use, rather than holds.
+    """
     for name, member in vars(type(resource)).items():
         if name.startswith("_"):
             continue
         value = getattr(resource, name)
         if isinstance(value, Resource):
-            yield from _methods(value, f"{path}.{name}")
+            if type(value) not in own:
+                yield from _methods(value, f"{path}.{name}", own)
         elif callable(member):
             yield f"{path}.{name}"
 
 
 def test_the_reference_shows_every_method() -> None:
     api = gravitywell.PiHole("http://pi.hole", auth=gravitywell.PiHoleAuth("docs"))
+    members = vars(gravitywell.PiHole)
+    resources = {name: getattr(api, name) for name, member in members.items() if isinstance(member, Resource)}
+    own = {type(resource) for resource in resources.values()}
     methods = [
         f"api.{name}"
-        for name, member in vars(gravitywell.PiHole).items()
+        for name, member in members.items()
         if not name.startswith("_") and callable(member) and name != "close"
     ]
-    for name, value in vars(api).items():
-        if isinstance(value, Resource):
-            methods += _methods(value, f"api.{name}")
+    for name, resource in resources.items():
+        methods += _methods(resource, f"api.{name}", own)
+    # Guards against checking nothing, as when the resources were looked for
+    # on the instance, where they aren't.
+    assert "api.config.update" in methods
     page = (ROOT / "docs/reference.md").read_text()
     assert [method for method in methods if f"`{method}(" not in page] == []
 
