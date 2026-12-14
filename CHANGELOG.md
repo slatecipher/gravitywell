@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- gravitywell requires ClientX 0.17.0 (`clientx>=0.17.0`). Its AI tools describe a `time_range` argument by the endpoint's own words rather than `TimeRange`'s docstring, so `start` and `until` now say themselves that the query database keeps queries for 91 days by default and gets each one within about a minute.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

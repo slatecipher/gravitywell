@@ -1,10 +1,13 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from clientx.tools import list_tools
 from pydantic import ValidationError
 
+from gravitywell import PiHole, PiHoleAuth
 from gravitywell.models import TimeRange
 
+PASSWORD = "test"
 START = datetime(2026, 11, 24, tzinfo=UTC)
 
 
@@ -31,3 +34,13 @@ def test_a_time_without_a_timezone_is_rejected(start: object) -> None:
 def test_start_must_be_before_until() -> None:
     with pytest.raises(ValidationError, match="`start` must be before `until`"):
         TimeRange(start=START, until=START)
+
+
+def test_a_tool_says_how_long_the_query_database_keeps_queries() -> None:
+    api = PiHole("http://pi.hole", auth=PiHoleAuth(PASSWORD))
+    tool = next(tool for tool in list_tools(api) if tool.name == "stats_database_summary")
+
+    fields = tool.input_schema["properties"]["time_range"]["properties"]
+
+    assert "91 days" in fields["start"]["description"]
+    assert "about a minute" in fields["until"]["description"]
