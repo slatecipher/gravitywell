@@ -35,11 +35,17 @@ class TimeRange(BaseModel):
 
     start: _UnixTime = Field(
         serialization_alias="from",
-        description="When the range starts, with a timezone, such as `2026-11-24T00:00:00Z`.",
+        description=(
+            "When the range starts, with a timezone, such as `2026-11-24T00:00:00Z`. "
+            "The query database keeps queries for 91 days by default."
+        ),
     )
     until: _UnixTime = Field(
         default_factory=_now,
-        description="When the range ends, with a timezone, such as `2026-11-25T00:00:00+01:00`. Now by default.",
+        description=(
+            "When the range ends, with a timezone, such as `2026-11-25T00:00:00+01:00`. "
+            "Now by default. The query database gets each query within about a minute."
+        ),
     )
 
     @model_validator(mode="after")
