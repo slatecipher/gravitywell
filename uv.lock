@@ -226,15 +226,15 @@ wheels = [
 
 [[package]]
 name = "clientx"
-version = "0.17.0"
+version = "0.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx2" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/64/7d/61849ceeaf29ff0e550a440c1423e305d4fa08a1a747926af02737e761d8/clientx-0.17.0.tar.gz", hash = "sha256:1893ef3fe64d2d3a170556a9dd1ae42d37aab0e546a27e6e37cbfdf90e4b2e50", size = 92049, upload-time = "2026-12-14T15:37:29.055Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/71/0bedc29d7caea2ff48b9bc493f74e98750e1aef32527165b52b41deb48a6/clientx-0.18.0.tar.gz", hash = "sha256:27f9c807872a804921d3fa3adf1845245b9d385150442346f42379324001f548", size = 93486, upload-time = "2026-12-17T15:00:38.396Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b4/d3/8f65ba3ee499e51cd23b35f3bdf7db2d45e7aef3fbe3b77430fea5fb7483/clientx-0.17.0-py3-none-any.whl", hash = "sha256:63a9e80bbbc08c579961e15e687a2a4086a967530c273c27fd024d5c49bdbadc", size = 105672, upload-time = "2026-12-14T15:37:27.772Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/5b/18c0f22d34f46e290a80d5491ade7a777fd6abc79c50322b55a4c69f8525/clientx-0.18.0-py3-none-any.whl", hash = "sha256:5dcf10c4bfdeddb431b62c453ac0bd58ad142eb57bc163d9dd4379e86218e3d5", size = 106652, upload-time = "2026-12-17T15:00:37.263Z" },
 ]
 
 [package.optional-dependencies]
