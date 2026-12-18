@@ -1,5 +1,10 @@
 import json
+import re
+import socket
+import ssl
+import threading
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx2
@@ -116,3 +121,112 @@ def write_config(config_dir: Path) -> Callable[..., None]:
             (config_dir / "credentials.toml").write_text(sections, encoding="utf-8")
 
     return write
+
+
+DATA = Path(__file__).resolve().parent / "data"
+# What `tls_server` answers a login, a logout and every other request with.
+TLS_BODIES = {"/api/auth": SESSION_BODY, "*": {"blocking": "enabled", "timer": None, "took": 0.0001}}
+_RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+
+
+@dataclass
+class TLSServer:
+    """A TLS server's port, and the bytes each connection sent it."""
+
+    port: int
+    received: list[bytes] = field(default_factory=list[bytes])
+    done: threading.Condition = field(default_factory=threading.Condition)
+
+    def record(self, data: bytes) -> None:
+        with self.done:
+            self.received.append(data)
+            self.done.notify_all()
+
+    def connections(self, count: int = 1) -> list[bytes]:
+        """Wait for `count` connections to end, and return what each sent."""
+        with self.done:
+            assert self.done.wait_for(lambda: len(self.received) >= count, timeout=5)
+            return list(self.received)
+
+
+def _answer(request: bytes) -> bytes:
+    path = request.split(b" ", 2)[1].decode() if request.count(b" ") >= 2 else ""
+    body = json.dumps(TLS_BODIES.get(path, TLS_BODIES["*"])).encode()
+    return _RESPONSE % (len(body), body)
+
+
+def _complete(request: bytes) -> bool:
+    """Say whether a request has arrived whole, its body included.
+
+    Closing the socket on a body not yet read would send a reset, which can
+    reach the client before the response, as a `ReadError`.
+    """
+    head, separator, body = request.partition(b"\r\n\r\n")
+    if not separator:
+        return False
+    length = re.search(rb"(?im)^content-length:\s*(\d+)", head)
+    return len(body) >= (int(length[1]) if length else 0)
+
+
+def _serve_tls(listener: socket.socket, context: ssl.SSLContext, server: TLSServer, stop: threading.Event) -> None:
+    while not stop.is_set():
+        try:
+            raw, _ = listener.accept()
+        except TimeoutError:
+            continue
+        except OSError:
+            return
+        with raw:
+            raw.settimeout(5)
+            try:
+                tls = context.wrap_socket(raw, server_side=True)
+            except (ssl.SSLError, OSError):
+                server.record(b"")
+                continue
+            data = b""
+            try:
+                while not _complete(data):
+                    chunk = tls.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+                if data:
+                    tls.sendall(_answer(data))
+            except (ssl.SSLError, OSError):
+                pass
+            server.record(data)
+            try:
+                tls.close()
+            except OSError:
+                pass
+
+
+@pytest.fixture
+def tls_server() -> Iterator[Callable[[str, str], TLSServer]]:
+    """Start TLS servers on 127.0.0.1: `tls_server("pihole.pem", "pihole.key")`.
+
+    Each answers a Pi-hole's login and logout, and every other request with a
+    blocking status, one request per connection, and records what each
+    connection sent, so a refused one can be shown to have sent nothing. It's
+    on the loopback interface: the tests still never reach the network. Test
+    modules name the type: `type StartServer = Callable[[str, str], Any]`.
+    """
+    stops: list[tuple[threading.Event, threading.Thread, socket.socket]] = []
+
+    def start(certificate: str, key: str) -> TLSServer:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(DATA / certificate, DATA / key)
+        listener = socket.create_server(("127.0.0.1", 0))
+        listener.settimeout(0.1)
+        server = TLSServer(listener.getsockname()[1])
+        stop = threading.Event()
+        thread = threading.Thread(target=_serve_tls, args=(listener, context, server, stop), daemon=True)
+        thread.start()
+        stops.append((stop, thread, listener))
+        return server
+
+    yield start
+    for stop, thread, listener in stops:
+        stop.set()
+        thread.join(5)
+        listener.close()

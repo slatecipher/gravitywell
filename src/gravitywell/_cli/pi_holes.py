@@ -26,6 +26,7 @@ from dotenv import dotenv_values
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
 from gravitywell._config import CONFIG_FILE, CREDENTIALS_FILE, default_dir, is_valid_url, ssl_context
+from gravitywell._tls import pihole_key
 from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
 
 
@@ -184,7 +185,7 @@ def _load_saved(directory: Path) -> PiHoleConfigs:
 
 
 def _from_environment(env_file: Path | None) -> PiHoleConfig:
-    """Read the Pi-hole `PIHOLE_URL` names, and its password and CA check.
+    """Read the Pi-hole `PIHOLE_URL` names, its password and certificate check.
 
     Variables set in the environment win over `env_file`'s, whose values are
     read as written, without `${...}` expansion, so a password with a `$` in
@@ -204,7 +205,15 @@ def _from_environment(env_file: Path | None) -> PiHoleConfig:
     password = variable("PIHOLE_PASSWORD")
     if password is None:
         raise click.UsageError("Set PIHOLE_PASSWORD to the Pi-hole's application password.")
-    return PiHoleConfig(url, password, _verify(variable("PIHOLE_VERIFY") or ""))
+    pin = variable("PIHOLE_KEY_PIN")
+    if pin is None:
+        return PiHoleConfig(url, password, _verify(variable("PIHOLE_VERIFY") or ""))
+    if variable("PIHOLE_VERIFY") is not None:
+        raise click.UsageError("Set PIHOLE_KEY_PIN or PIHOLE_VERIFY, not both.")
+    try:
+        return PiHoleConfig(url, password, pihole_key(pin))
+    except ValueError as error:
+        raise click.UsageError(f"PIHOLE_KEY_PIN: {error}") from error
 
 
 def _verify(value: str) -> ssl.SSLContext | bool:

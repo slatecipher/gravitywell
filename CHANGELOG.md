@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Support for Python 3.15.
+- Trust a Pi-hole's own HTTPS certificate by its key, rather than turning the check off: `gravitywell.tls.pihole_key(pin)` returns an `ssl.SSLContext` for `verify=` that trusts only the Pi-hole whose certificate has that public key, checked right after the handshake, before the password is sent, at any address, as the certificate names `pi.hole`. `gravitywell.tls.pihole_certificate()` trusts a certificate or its authority without the name check or Python 3.13's strict checks, and `gravitywell.tls.key_pin()` computes a pin. A Pi-hole renews its own certificate every 45 days by default, with a new key, which the pin then refuses: [Pin its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pin-its-key) explains how to keep one. gravitywell now depends on `cryptography`.
+- `gravitywell trust HOST` prints a Pi-hole's certificate, its fingerprint and the pin of its key, sending nothing over the connection.
+- `gravitywell setup` shows an `https://` Pi-hole's certificate and offers to trust its key, saved as `key_pin` in `config.toml`, in place of `verify`. `load_config()` reads it, and `--env` reads `PIHOLE_KEY_PIN`.
 
 ## [0.9.0] - 2026-12-14
 

@@ -42,6 +42,7 @@ With `--env`, which goes before the subcommand, as in `gravitywell --env mcp`, t
 |---|---|
 | `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
 | `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
+| `PIHOLE_KEY_PIN` | The pin of the Pi-hole's key, which `gravitywell trust HOST` prints, to trust its own HTTPS certificate by. Not with `PIHOLE_VERIFY`. See [Pin its key](connecting.md#pin-its-key). |
 | `PIHOLE_VERIFY` | How to check an HTTPS certificate: `true` (the default), `false`, or the path of a CA file, such as the Pi-hole's `tls_ca.crt`, which Python 3.13 and later refuse. See [HTTPS](connecting.md#https). |
 
 Variables already in the environment win over the file's, and the file's values are read as written, so a password with a `$` in it stays intact. A server started this way serves one Pi-hole, without `replicate_to_secondary`, and `--pihole secondary` is an error.
@@ -158,7 +159,7 @@ The [API reference](reference.md) lists each area's tools.
 |---|---|
 | `--config DIR` | Reads the [saved Pi-holes](#saved-pi-holes) from `DIR`. It comes first in [the order gravitywell chooses the folder in](connecting.md#where-theyre-saved), ahead of `GRAVITYWELL_CONFIG_DIR` and the default, `~/.config/gravitywell`. |
 | `--env` | Uses the Pi-hole [the environment](#the-environment) names, rather than a saved one. Not with `--config`. |
-| `--env-file FILE` | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD` and `PIHOLE_VERIFY` from a `.env` file. |
+| `--env-file FILE` | Like `--env`, reading `PIHOLE_URL`, `PIHOLE_PASSWORD`, `PIHOLE_KEY_PIN` and `PIHOLE_VERIFY` from a `.env` file. |
 
 ## HTTP transport
 

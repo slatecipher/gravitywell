@@ -176,7 +176,7 @@ Rather than give each script a Pi-hole's URL and password, save them once, for a
 gravitywell setup
 ```
 
-It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
+It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. For an `https://` URL, it first shows the Pi-hole's certificate and offers to [pin its key](#pin-its-key). The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
 ### Where they're saved
 
@@ -226,7 +226,7 @@ Run `gravitywell setup` again to change them: it asks before replacing them. To 
 
 | File | What it holds |
 |---|---|
-| `config.toml` | A section for each Pi-hole, with its `url` and `verify`. |
+| `config.toml` | A section for each Pi-hole, with its `url`, and its `verify` or `key_pin`. |
 | `credentials.toml` | A section for each Pi-hole, of the same name, with its `password`. Keep it readable only by you. |
 
 ```toml
@@ -235,8 +235,8 @@ url = "http://192.168.1.2"
 verify = true
 
 [secondary]
-url = "https://pi.hole"
-verify = "tls_ca.crt"  # true, false, or a CA file, relative to this folder or absolute
+url = "https://192.168.1.3"
+key_pin = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="  # in place of verify
 ```
 
 ```toml
@@ -248,13 +248,64 @@ password = "..."
 password = "..."
 ```
 
-Each section needs both keys, so a misspelled key is an error rather than a default. `url` is an `http://` or `https://` URL, and a CA file in `verify` is the Pi-hole's certificate authority: see [HTTPS](#https), which also explains why Python 3.13 and later refuse the one a Pi-hole creates. Write each password as a TOML string: in single quotes it's read as written, unless it holds a `'`; in double quotes, write a `"` as `\"` and a `\` as `\\`.
+Each section needs a `url`, and one of `verify` and `key_pin`, so a misspelled key is an error rather than a default. `url` is an `http://` or `https://` URL. `verify` is `true`, `false`, or a CA file, the Pi-hole's certificate authority, relative to this folder or absolute: see [HTTPS](#https), which also explains why Python 3.13 and later refuse the one a Pi-hole creates. `key_pin` is the pin of the Pi-hole's key, which `gravitywell trust` prints: see [Pin its key](#pin-its-key). Write each password as a TOML string: in single quotes it's read as written, unless it holds a `'`; in double quotes, write a `"` as `\"` and a `\` as `\\`.
 
 A missing file raises `FileNotFoundError`, and a wrong value raises `ValueError`, each naming the file to fix: a `config.toml` without a `[primary]` section, for one.
 
 ## HTTPS
 
-A Pi-hole serves its web interface and API over HTTPS too, with a certificate it creates and signs itself at install time. Python doesn't trust that certificate, so tell the client to, with `verify=`. Copy the Pi-hole's certificate authority, `/etc/pihole/tls_ca.crt`, from the Pi-hole, and pass an `ssl.SSLContext` that trusts it:
+A Pi-hole serves its web interface and API over HTTPS too, with a certificate it creates and signs itself, for the name `pi.hole`. Python doesn't trust that certificate, so tell the client to, with `verify=`: pin the certificate's key, or trust the Pi-hole's certificate authority. Either way, the client never sends the password to a server that isn't your Pi-hole.
+
+### Pin its key
+
+A key pin trusts the one Pi-hole whose certificate has that public key, at whatever address you reach it by. Print it with `gravitywell trust`, which fetches the certificate without checking it, and sends nothing:
+
+```bash
+gravitywell trust 192.168.1.2      # or its URL: gravitywell trust https://192.168.1.2:8443
+```
+
+```text
+Pi-hole:      192.168.1.2:443
+Subject:      CN=pi.hole
+Expires:      2027-01-10
+Fingerprint:  SHA256 6C:1F:89:BF:...
+Key pin:      SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ=
+```
+
+Make sure it's your Pi-hole's certificate before you trust it: compare the fingerprint with the one your browser shows for the web interface, or run it on a network you trust. Then pass the pin to `pihole_key()`, from `gravitywell.tls`:
+
+<!-- docs_src/connecting/https_pin.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.tls import pihole_key
+
+# The pin `gravitywell trust 192.168.1.2` printed: the SHA-256 of the certificate's public key.
+verify = pihole_key("SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ=")
+
+auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+with PiHole("https://192.168.1.2", auth=auth, verify=verify) as api:
+    print(api.dns.blocking().blocking)
+```
+
+`gravitywell setup` does this for you: for an `https://` URL, it shows the certificate, asks whether to trust it, and saves its pin as the Pi-hole's `key_pin`. With [`--env`](mcp.md#the-environment), set `PIHOLE_KEY_PIN`.
+
+The client checks the key right after the TLS handshake, before it sends anything, and checks nothing else: not the certificate's name, which is `pi.hole` rather than the address you use, nor its dates or authority. A key that doesn't match raises `httpx2.ConnectError`, whose message gives the key's pin and the certificate's expiry. The pin takes base64, as `gravitywell trust`, `curl --pinnedpubkey` and `openssl` print it, with or without `sha256/` before it, or hex.
+
+**A Pi-hole changes its key every 45 days.** It renews the certificate it made itself two days before it expires, every 45 days by default, with a new key, which the pin then refuses. To keep one key, set the Pi-hole's `webserver.tls.validity` to `0` and make a new certificate once, on the Pi-hole:
+
+```bash
+sudo pihole-FTL --config webserver.tls.validity 0
+sudo pihole-FTL --gen-x509 /etc/pihole/tls.pem   # valid for about 30 years, and never renewed
+sudo systemctl restart pihole-FTL
+```
+
+Then pin its new key. Otherwise, run `gravitywell trust` or `gravitywell setup` again after each renewal. A certificate of your own isn't renewed by the Pi-hole: its key changes only when you change it.
+
+### Trust its certificate authority
+
+Copy the Pi-hole's certificate authority, `/etc/pihole/tls_ca.crt`, from the Pi-hole, and pass an `ssl.SSLContext` that trusts it:
 
 <!-- docs_src/connecting/https.py -->
 ```python
@@ -271,14 +322,17 @@ with PiHole("https://pi.hole", auth=auth, verify=context) as api:
     print(api.dns.blocking().blocking)
 ```
 
-The certificate is valid only for the name in the Pi-hole's `webserver.domain` setting, `pi.hole` by default, so connect by that name. Pi-hole's [TLS documentation](https://docs.pi-hole.net/api/tls/) explains its certificates, and how to use one of your own.
+The certificate is valid only for the name in the Pi-hole's `webserver.domain` setting, `pi.hole` by default, so connect by that name. Pi-hole's [TLS documentation](https://docs.pi-hole.net/api/tls/) explains its certificates, and how to use one of your own. The Pi-hole makes a new certificate authority each time it [renews its certificate](#pin-its-key), so copy it again then.
 
 Python 3.13 and later check certificates more strictly, and refuse the certificate authority a Pi-hole creates, which has no key usage extension: connecting fails with `CA cert does not include key usage extension`. Python 3.12 accepts it. On 3.13 and later, either:
 
 - Give the Pi-hole a certificate of your own, from a certificate authority that has the extension, as Pi-hole's TLS documentation explains.
 - Or relax that check for this context only, with `context.verify_flags &= ~ssl.VERIFY_X509_STRICT` after creating it. The client still checks that the certificate comes from the Pi-hole's certificate authority and names the host it connects to.
+- Or use `pihole_certificate()`, from `gravitywell.tls`, which takes the certificate authority, or the Pi-hole's own certificate, as a path or PEM text, relaxes that check, and doesn't check the name, so it works at the Pi-hole's IP address.
 
-gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `PIHOLE_VERIFY`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`.
+gravitywell's own CA file settings, a [saved Pi-hole](#saved-pi-holes)'s `verify` and the [MCP server](mcp.md)'s `PIHOLE_VERIFY`, keep Python's strict checks: on 3.13 and later, they need a certificate of your own, or `false`. [Pin its key](#pin-its-key) instead.
+
+### Skip the check
 
 `verify=False` skips the check. Use it only on a network you trust: the connection is still encrypted, but anyone who can intercept it could pose as the Pi-hole and read the password.
 

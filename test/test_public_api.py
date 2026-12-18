@@ -11,6 +11,7 @@ import pytest
 import gravitywell
 import gravitywell.config
 import gravitywell.models
+import gravitywell.tls
 from gravitywell.models import BaseResponse
 
 
@@ -36,6 +37,12 @@ def test_config_exports() -> None:
     assert sorted(gravitywell.config.__all__) == sorted(["load_config", "PiHoleConfig", "PiHoleName", "PiHoleConfigs"])
     for name in gravitywell.config.__all__:
         assert hasattr(gravitywell.config, name), name
+
+
+def test_tls_exports() -> None:
+    assert sorted(gravitywell.tls.__all__) == sorted(["key_pin", "pihole_certificate", "pihole_key"])
+    for name in gravitywell.tls.__all__:
+        assert hasattr(gravitywell.tls, name), name
 
 
 def test_models_exports() -> None:

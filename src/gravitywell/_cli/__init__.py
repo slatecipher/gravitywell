@@ -18,6 +18,7 @@ from gravitywell._cli.mcp import mcp_command
 from gravitywell._cli.pi_holes import PiHoles, Source
 from gravitywell._cli.replicate import replicate_command
 from gravitywell._cli.setup import setup_command
+from gravitywell._cli.trust import trust_command
 
 CONTEXT: dict[str, Any] = {"help_option_names": ["-h", "--help"], "max_content_width": 100}
 
@@ -33,7 +34,10 @@ CONTEXT: dict[str, Any] = {"help_option_names": ["-h", "--help"], "max_content_w
 @click.option(
     "--env",
     is_flag=True,
-    help="Use the Pi-hole PIHOLE_URL names, with PIHOLE_PASSWORD and PIHOLE_VERIFY, rather than the saved ones.",
+    help=(
+        "Use the Pi-hole PIHOLE_URL names, with PIHOLE_PASSWORD, and PIHOLE_KEY_PIN or PIHOLE_VERIFY, rather than the "
+        "saved ones."
+    ),
 )
 @click.option(
     "--env-file",
@@ -47,5 +51,6 @@ def cli(ctx: click.Context, config: Path | None, env: bool, env_file: Path | Non
 
 
 cli.add_command(setup_command)
+cli.add_command(trust_command)
 cli.add_command(replicate_command)
 cli.add_command(mcp_command)

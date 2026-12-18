@@ -17,8 +17,12 @@ from gravitywell import PiHole
 from gravitywell._cli import cli
 from gravitywell.config import PiHoleConfig, load_config
 from gravitywell.models import GravityUpdate, ReplicationReport
+from gravitywell.tls import key_pin
 
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
+# The Pi-hole's own certificate, shaped like FTL's: see test_tls.py.
+PIHOLE_PEM = (Path(__file__).parent / "data" / "pihole.pem").read_text()
+PIHOLE_DER = ssl.PEM_cert_to_DER_cert(PIHOLE_PEM.split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----")
 PASSWORD = "app-password"
 SESSION_BODY = {"session": {"sid": "sid-1"}, "took": 0}
 VERSION_BODY = {
@@ -61,7 +65,24 @@ def unreachable(request: httpx2.Request) -> httpx2.Response:
 
 
 @pytest.fixture
-def reach(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], None]:
+def certificates(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Fetch no certificate: setup says it couldn't, and asks how to check.
+
+    It records the host and port of each fetch. A test that offers a
+    certificate patches `fetch_certificate` itself.
+    """
+    fetched: list[tuple[str, int]] = []
+
+    def fetch(host: str, port: int) -> bytes:
+        fetched.append((host, port))
+        raise ConnectionRefusedError(111, "Connection refused")
+
+    monkeypatch.setattr("gravitywell._cli.trust.fetch_certificate", fetch)
+    return fetched
+
+
+@pytest.fixture
+def reach(monkeypatch: pytest.MonkeyPatch, certificates: list[tuple[str, int]]) -> Callable[[Handler], None]:
     """Send setup's requests to a handler, rather than the network."""
 
     def use(handler: Handler) -> None:
@@ -94,7 +115,7 @@ def test_setup_saves_a_primary_pi_hole_that_logs_in(
 def test_setup_saves_a_secondary(config_dir: Path, reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
-    result = setup("http://primary.lan", PASSWORD, "y", "https://pi.hole", "secondary-password", "false")
+    result = setup("http://primary.lan", PASSWORD, "y", "https://pi.hole", "false", "secondary-password")
 
     assert result.exit_code == 0, result.output
     assert f"Saved config.toml and credentials.toml in {config_dir}." in result.output
@@ -105,7 +126,7 @@ def test_setup_checks_an_https_certificate_by_default(reach: Callable[[Handler],
     reach(pi_hole_v6)
 
     # An empty answer takes the default.
-    result = setup("https://pi.hole", PASSWORD, "", "n")
+    result = setup("https://pi.hole", "", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert load_config().primary.verify is True
@@ -135,7 +156,7 @@ def test_setup_saves_a_ca_file_as_an_absolute_path(
     monkeypatch.chdir(tmp_path)
     shutil.copy(CA_FILE, tmp_path / "ca.pem")
 
-    result = setup("https://pi.hole", PASSWORD, "ca.pem", "n")
+    result = setup("https://pi.hole", "ca.pem", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert f'verify = "{(tmp_path / "ca.pem").resolve()}"' in (config_dir / "config.toml").read_text()
@@ -154,7 +175,7 @@ def test_setup_asks_again_for_a_ca_file_it_cant_load(
     monkeypatch.chdir(tmp_path)
     (tmp_path / "not-a-ca.pem").write_text("Not a certificate.\n")
 
-    result = setup("https://pi.hole", PASSWORD, answer, "false", "n")
+    result = setup("https://pi.hole", answer, "false", PASSWORD, "n")
 
     assert f"Error: {message}{(tmp_path / answer).resolve()}" in result.output
     assert load_config().primary.verify is False
@@ -361,3 +382,107 @@ def test_imports_stay_apart(module: str, unimported: str) -> None:
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)  # noqa: S603
 
     assert result.stdout.strip() == "False"
+
+
+def test_setup_shows_an_https_pi_holes_certificate_and_saves_its_key_pin(
+    config_dir: Path, monkeypatch: pytest.MonkeyPatch, reach: Callable[[Handler], None]
+) -> None:
+    reach(pi_hole_v6)
+    fetched: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        "gravitywell._cli.trust.fetch_certificate", lambda host, port: fetched.append((host, port)) or PIHOLE_DER
+    )
+
+    result = setup("https://192.168.1.2:8443", "y", PASSWORD, "n")
+
+    assert result.exit_code == 0, result.output
+    assert fetched == [("192.168.1.2", 8443)]
+    pin = key_pin(PIHOLE_DER)
+    assert f"Key pin:      {pin}" in result.output
+    assert "Subject:      CN=pi.hole" in result.output
+    assert f'key_pin = "{pin}"' in (config_dir / "config.toml").read_text()
+    assert "verify" not in (config_dir / "config.toml").read_text()
+    assert isinstance(load_config().primary.verify, ssl.SSLContext)
+
+
+def test_setup_asks_how_to_check_a_certificate_you_dont_trust(
+    monkeypatch: pytest.MonkeyPatch, reach: Callable[[Handler], None]
+) -> None:
+    reach(pi_hole_v6)
+    monkeypatch.setattr("gravitywell._cli.trust.fetch_certificate", lambda host, port: PIHOLE_DER)
+
+    result = setup("https://pi.hole", "n", "false", PASSWORD, "n")
+
+    assert result.exit_code == 0, result.output
+    assert load_config().primary.verify is False
+
+
+def test_setup_asks_how_to_check_a_certificate_it_cant_fetch(
+    certificates: list[tuple[str, int]], reach: Callable[[Handler], None]
+) -> None:
+    reach(pi_hole_v6)
+
+    result = setup("https://pi.hole", "false", PASSWORD, "n")
+
+    assert result.exit_code == 0, result.output
+    assert certificates == [("pi.hole", 443)]
+    assert "Couldn't fetch its certificate: Connection refused." in result.output
+    assert load_config().primary.verify is False
+
+
+def test_setup_fetches_no_certificate_for_http(
+    certificates: list[tuple[str, int]], reach: Callable[[Handler], None]
+) -> None:
+    reach(pi_hole_v6)
+
+    setup("http://pi.hole", PASSWORD, "n")
+
+    assert certificates == []
+
+
+def test_trust_prints_the_certificate_and_its_key_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    fetched: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        "gravitywell._cli.trust.fetch_certificate", lambda host, port: fetched.append((host, port)) or PIHOLE_DER
+    )
+
+    result = CliRunner().invoke(cli, ["trust", "192.168.1.2"])
+
+    assert result.exit_code == 0, result.output
+    assert fetched == [("192.168.1.2", 443)]
+    assert f"Key pin:      {key_pin(PIHOLE_DER)}" in result.output
+    assert "Expires:      2036-12-01" in result.output
+    assert "Fingerprint:  SHA256 " in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "address"),
+    [
+        (["https://pi.hole"], ("pi.hole", 443)),
+        (["https://pi.hole:8443/admin"], ("pi.hole", 8443)),
+        (["https://pi.hole:8443", "--port", "9443"], ("pi.hole", 9443)),
+        (["[::1]"], ("::1", 443)),
+        (["https://[::1]:8443"], ("::1", 8443)),
+        (["pi.hole", "--port", "8443"], ("pi.hole", 8443)),
+    ],
+)
+def test_trust_takes_a_host_or_an_https_url(
+    args: list[str], address: tuple[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[tuple[str, int]] = []
+    monkeypatch.setattr(
+        "gravitywell._cli.trust.fetch_certificate", lambda host, port: fetched.append((host, port)) or PIHOLE_DER
+    )
+
+    result = CliRunner().invoke(cli, ["trust", *args])
+
+    assert result.exit_code == 0, result.output
+    assert fetched == [address]
+
+
+@pytest.mark.parametrize("url", ["http://pi.hole", "https://", "https://pi.hole:abc"])
+def test_trust_refuses_a_url_that_isnt_https(url: str) -> None:
+    result = CliRunner().invoke(cli, ["trust", url])
+
+    assert result.exit_code == 2
+    assert "Give the Pi-hole's host, such as 192.168.1.2, or its https:// URL." in result.output

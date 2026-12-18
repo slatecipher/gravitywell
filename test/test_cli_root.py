@@ -1,4 +1,5 @@
 import os
+import ssl
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -15,7 +16,8 @@ from gravitywell.models import ErrorResponse, SessionResponse
 
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "http://secondary.lan"\nverify = true\n'
-ENV = {"PIHOLE_URL": "http://env.lan", "PIHOLE_PASSWORD": "env-password", "PIHOLE_VERIFY": None}
+ENV = {"PIHOLE_URL": "http://env.lan", "PIHOLE_PASSWORD": "env-password", "PIHOLE_VERIFY": None, "PIHOLE_KEY_PIN": None}
+PIN = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="
 # conftest.py's `write_config` fixture.
 type WriteConfig = Callable[..., None]
 type Action = Callable[[PiHoles], object]
@@ -30,8 +32,8 @@ def probe() -> Iterator[Probe]:
     """Run `gravitywell [ROOT OPTIONS] probe`, a subcommand that calls `action`.
 
     It echoes what `action` returns, given the subcommand's `PiHoles`. The
-    environment holds none of `PIHOLE_URL`, `PIHOLE_PASSWORD` and
-    `PIHOLE_VERIFY` unless `env` sets them.
+    environment holds none of `PIHOLE_URL`, `PIHOLE_PASSWORD`, `PIHOLE_VERIFY`
+    and `PIHOLE_KEY_PIN` unless `env` sets them.
     """
     actions: list[Action] = []
 
@@ -125,6 +127,12 @@ def test_the_environment_and_a_config_folder_dont_mix(option: str, tmp_path: Pat
         pytest.param({"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD", id="no password"),
         pytest.param({"PIHOLE_VERIFY": "/no/such/ca.pem"}, "PIHOLE_VERIFY: can't read /no/such/ca.pem", id="no ca"),
         pytest.param({"PIHOLE_VERIFY": __file__}, "PIHOLE_VERIFY: Can't load the CA file", id="not a ca"),
+        pytest.param({"PIHOLE_KEY_PIN": "abc"}, "PIHOLE_KEY_PIN: Not a SHA-256 key pin", id="not a pin"),
+        pytest.param(
+            {"PIHOLE_KEY_PIN": PIN, "PIHOLE_VERIFY": "true"},
+            "Set PIHOLE_KEY_PIN or PIHOLE_VERIFY, not both.",
+            id="both",
+        ),
     ],
 )
 def test_env_says_what_to_fix_in_the_environment(env: dict[str, str | None], message: str, probe: Probe) -> None:
@@ -349,3 +357,20 @@ def test_other_errors_go_through(probe: Probe) -> None:
     result = probe(fail)
 
     assert isinstance(result.exception, KeyError)
+
+
+def test_env_pins_pihole_key_pin(monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
+    passed: list[object] = []
+
+    def pi_hole(url: str, *, auth: object, verify: object) -> PiHole:
+        passed.append(verify)
+        return PiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr("gravitywell._cli.pi_holes.PiHole", pi_hole)
+
+    result = probe(primary_url, "--env", env=ENV | {"PIHOLE_KEY_PIN": PIN})
+
+    assert result.exit_code == 0, result.output
+    (context,) = passed
+    assert isinstance(context, ssl.SSLContext)
+    assert context.verify_mode == ssl.CERT_NONE  # the pin is the check
