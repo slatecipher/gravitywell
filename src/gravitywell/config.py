@@ -14,7 +14,7 @@ which `gravitywell trust HOST` prints, as `gravitywell.tls.pihole_key` takes:
 
     [primary]
     url = "https://192.168.1.2"
-    key_pin = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="
+    key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 
     [secondary]
     url = "http://pi-2.lan"

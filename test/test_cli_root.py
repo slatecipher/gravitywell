@@ -17,7 +17,7 @@ from gravitywell.models import ErrorResponse, SessionResponse
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "http://secondary.lan"\nverify = true\n'
 ENV = {"PIHOLE_URL": "http://env.lan", "PIHOLE_PASSWORD": "env-password", "PIHOLE_VERIFY": None, "PIHOLE_KEY_PIN": None}
-PIN = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="
+PIN = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 # conftest.py's `write_config` fixture.
 type WriteConfig = Callable[..., None]
 type Action = Callable[[PiHoles], object]

@@ -11,7 +11,7 @@ from typing import Any, Literal, cast
 import tomli_w
 from httpx2 import URL, InvalidURL
 
-from gravitywell._tls import pihole_key
+from gravitywell._tls import normal_pin, pihole_key
 
 type PiHoleName = Literal["primary", "secondary"]
 
@@ -86,6 +86,14 @@ class PiHoleConfigs:
             yield self.secondary
 
 
+@dataclass(frozen=True)
+class SavedPiHoles:
+    """The saved Pi-holes as written, for `setup` and `trust` to change."""
+
+    primary: SavedPiHole
+    secondary: SavedPiHole | None
+
+
 def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
     """Load the saved Pi-holes: the primary, and the secondary if there is one.
 
@@ -110,12 +118,37 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
             Pi-hole's section has `verify` or `key_pin`, not both.
     """
     directory = directory or default_dir()
+    saved = load_saved(directory=directory)
+
+    def ready(pi_hole: SavedPiHole) -> PiHoleConfig:
+        if isinstance(pi_hole.verify, KeyPin):
+            return PiHoleConfig(pi_hole.url, pi_hole.password, pihole_key(pi_hole.verify.pin))
+        if isinstance(pi_hole.verify, Path):
+            # A relative path is relative to the folder of the saved files.
+            context = ssl_context(directory / pi_hole.verify.expanduser())
+            return PiHoleConfig(pi_hole.url, pi_hole.password, context)
+        return PiHoleConfig(pi_hole.url, pi_hole.password, pi_hole.verify)
+
+    return PiHoleConfigs(ready(saved.primary), None if saved.secondary is None else ready(saved.secondary))
+
+
+def load_saved(*, directory: Path | None = None) -> SavedPiHoles:
+    """Read the saved Pi-holes as written, checked as `load_config()` checks.
+
+    A CA file is left as its path, unread, so writing them back with
+    `save_config()` changes nothing.
+
+    Raises:
+        FileNotFoundError: If `config.toml` or `credentials.toml` is missing.
+        ValueError: As `load_config()` raises it.
+    """
+    directory = directory or default_dir()
     config_file = directory / CONFIG_FILE
     credentials_file = directory / CREDENTIALS_FILE
     config = _load_toml(config_file)
     credentials = _load_toml(credentials_file)
 
-    def pi_hole(name: PiHoleName) -> PiHoleConfig:
+    def pi_hole(name: PiHoleName) -> SavedPiHole:
         settings = _section(config, name)
         if settings is None:
             raise ValueError(f"{config_file} has no [{name}] Pi-hole.")
@@ -129,18 +162,15 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
         password = (_section(credentials, name) or {}).get("password")
         if not isinstance(password, str):
             raise ValueError(f'password in [{name}] of {credentials_file} must be set, such as password = "...".')
-        if isinstance(check, Path):
-            # A relative path is relative to the folder of the saved files.
-            return PiHoleConfig(url, password, ssl_context(directory / check))
-        return PiHoleConfig(url, password, check)
+        return SavedPiHole(url, password, check)
 
     primary = pi_hole("primary")
     secondary = pi_hole("secondary") if "secondary" in config else None
-    return PiHoleConfigs(primary, secondary)
+    return SavedPiHoles(primary, secondary)
 
 
-def _certificate_check(settings: dict[str, object], where: str) -> ssl.SSLContext | bool | Path:
-    """Read a section's `verify` or `key_pin`: a CA file is left to load.
+def _certificate_check(settings: dict[str, object], where: str) -> bool | Path | KeyPin:
+    """Read a section's `verify` or `key_pin`, as written.
 
     Raises:
         ValueError: If it has neither or both, or a wrong value.
@@ -155,14 +185,15 @@ def _certificate_check(settings: dict[str, object], where: str) -> ssl.SSLContex
         if not isinstance(pin, str):
             raise ValueError(f"key_pin in {where} must be a string.")
         try:
-            return pihole_key(pin)
+            normal_pin(pin)
         except ValueError as error:
             raise ValueError(f"key_pin in {where}: {error}") from None
+        return KeyPin(pin)
     if isinstance(verify, bool):
         return verify
     if not isinstance(verify, str) or verify == "":
         raise ValueError(f"verify in {where} must be true, false, or a CA file's path.")
-    return Path(verify).expanduser()
+    return Path(verify)
 
 
 def _section(data: dict[str, Any], name: str) -> dict[str, object] | None:

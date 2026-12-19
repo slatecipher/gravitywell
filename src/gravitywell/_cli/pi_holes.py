@@ -16,6 +16,7 @@ subcommand alike.
 
 import os
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -25,7 +26,15 @@ import click
 from dotenv import dotenv_values
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
-from gravitywell._config import CONFIG_FILE, CREDENTIALS_FILE, default_dir, is_valid_url, ssl_context
+from gravitywell._config import (
+    CONFIG_FILE,
+    CREDENTIALS_FILE,
+    SavedPiHoles,
+    default_dir,
+    is_valid_url,
+    load_saved,
+    ssl_context,
+)
 from gravitywell._tls import pihole_key
 from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
 
@@ -83,6 +92,16 @@ class PiHoles:
             )
         return default_dir() if self._source.config is None else self._source.config
 
+    def saved(self) -> SavedPiHoles:
+        """Read the saved Pi-holes as written, for a subcommand to change.
+
+        Raises:
+            click.UsageError: With nothing saved, or with --env or --env-file.
+            click.ClickException: If a saved file is missing or wrong.
+        """
+        directory = self.directory
+        return _load_saved(directory, lambda: load_saved(directory=directory))
+
     def primary(self) -> PiHole:
         """Return a client for the primary, or the environment's Pi-hole."""
         client = _client(self._configs.primary)
@@ -131,7 +150,8 @@ class PiHoles:
         """The Pi-holes, from the environment or the saved files, read once."""
         if self._source.from_env:
             return PiHoleConfigs(_from_environment(self._source.env_file), None)
-        return _load_saved(self.directory)
+        directory = self.directory
+        return _load_saved(directory, lambda: load_config(directory=directory))
 
 
 pass_pi_holes = click.make_pass_decorator(PiHoles)
@@ -162,8 +182,8 @@ _NO_CREDENTIALS = (
 )
 
 
-def _load_saved(directory: Path) -> PiHoleConfigs:
-    """Load the saved Pi-holes, with errors a person can fix.
+def _load_saved[T](directory: Path, load: Callable[[], T]) -> T:
+    """Load the saved Pi-holes with `load`, with errors a person can fix.
 
     With nothing saved, it says how to save a Pi-hole, rather than which file
     is missing. Otherwise, a missing file or a wrong value names the file.
@@ -174,7 +194,7 @@ def _load_saved(directory: Path) -> PiHoleConfigs:
             "names with `gravitywell --env`."
         )
     try:
-        return load_config(directory=directory)
+        return load()
     except OSError as error:
         message = f"Can't read {error.filename}: {error.strerror}."
         if error.filename == str(directory / CREDENTIALS_FILE):

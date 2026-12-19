@@ -32,7 +32,8 @@ _PREFIX = re.compile(r"^sha256//?", re.IGNORECASE)
 # does with a new key.
 RENEWAL_HINT = (
     "A Pi-hole renews the certificate it made itself every 45 days by default, with a new key: if it did, check "
-    "the new one and run `gravitywell trust HOST` again. Otherwise, something may be intercepting the connection."
+    "the new one and pin it again, with `gravitywell trust --save primary` (or `secondary`) for a saved Pi-hole, "
+    "else `gravitywell trust HOST`. Otherwise, something may be intercepting the connection."
 )
 
 

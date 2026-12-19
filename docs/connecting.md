@@ -176,7 +176,9 @@ Rather than give each script a Pi-hole's URL and password, save them once, for a
 gravitywell setup
 ```
 
-It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. For an `https://` URL, it first shows the Pi-hole's certificate and offers to [pin its key](#pin-its-key). The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
+It asks for each Pi-hole's URL and [application password](#passwords), logs in to check them, and says what went wrong if it can't, such as a refused password. For an `https://` URL, it first shows the Pi-hole's certificate and offers to [pin its key](#pin-its-key).
+
+Run it again to change them: each question offers the saved answer, so pressing Enter keeps it, such as a password that hasn't changed, and a saved pin the Pi-hole's key still matches is kept without asking. `gravitywell setup --pihole secondary` updates one Pi-hole, or adds the secondary, and keeps the other as saved. The `gravitywell` command comes with `pip install gravitywell`, and [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
 ### Where they're saved
 
@@ -222,7 +224,7 @@ for config in load_config():
 
 ### The files
 
-Run `gravitywell setup` again to change them: it asks before replacing them. To write the files by hand instead, put them in [the folder](#where-theyre-saved):
+Run [`gravitywell setup`](#saved-pi-holes) again to change them, with `--pihole` for one Pi-hole. To write the files by hand instead, put them in [the folder](#where-theyre-saved):
 
 | File | What it holds |
 |---|---|
@@ -236,7 +238,7 @@ verify = true
 
 [secondary]
 url = "https://192.168.1.3"
-key_pin = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="  # in place of verify
+key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="  # in place of verify
 ```
 
 ```toml
@@ -267,9 +269,9 @@ gravitywell trust 192.168.1.2      # or its URL: gravitywell trust https://192.1
 ```text
 Pi-hole:      192.168.1.2:443
 Subject:      CN=pi.hole
-Expires:      2027-01-10
-Fingerprint:  SHA256 6C:1F:89:BF:...
-Key pin:      SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ=
+Expires:      2036-12-01
+Fingerprint:  SHA256 A0:04:85:7C:...
+Key pin:      e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI=
 ```
 
 Make sure it's your Pi-hole's certificate before you trust it: compare the fingerprint with the one your browser shows for the web interface, or run it on a network you trust. Then pass the pin to `pihole_key()`, from `gravitywell.tls`:
@@ -282,14 +284,14 @@ from gravitywell import PiHole, PiHoleAuth
 from gravitywell.tls import pihole_key
 
 # The pin `gravitywell trust 192.168.1.2` printed: the SHA-256 of the certificate's public key.
-verify = pihole_key("SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ=")
+verify = pihole_key("e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI=")
 
 auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
 with PiHole("https://192.168.1.2", auth=auth, verify=verify) as api:
     print(api.dns.blocking().blocking)
 ```
 
-`gravitywell setup` does this for you: for an `https://` URL, it shows the certificate, asks whether to trust it, and saves its pin as the Pi-hole's `key_pin`. With [`--env`](mcp.md#the-environment), set `PIHOLE_KEY_PIN`.
+`gravitywell setup` does this for you: for an `https://` URL, it shows the certificate, asks whether to trust it, and saves its pin as the Pi-hole's `key_pin`. For a Pi-hole that's saved already, `gravitywell trust --save primary`, or `--save secondary`, does the same at its saved URL, and keeps everything else as saved. With [`--env`](mcp.md#the-environment), set `PIHOLE_KEY_PIN`.
 
 The client checks the key right after the TLS handshake, before it sends anything, and checks nothing else: not the certificate's name, which is `pi.hole` rather than the address you use, nor its dates or authority. A key that doesn't match raises `httpx2.ConnectError`, whose message gives the key's pin and the certificate's expiry. The pin takes base64, as `gravitywell trust`, `curl --pinnedpubkey` and `openssl` print it, with or without `sha256/` before it, or hex.
 
@@ -301,7 +303,7 @@ sudo pihole-FTL --gen-x509 /etc/pihole/tls.pem   # valid for about 30 years, and
 sudo systemctl restart pihole-FTL
 ```
 
-Then pin its new key. Otherwise, run `gravitywell trust` or `gravitywell setup` again after each renewal. A certificate of your own isn't renewed by the Pi-hole: its key changes only when you change it.
+Then pin its new key. Otherwise, pin the new key after each renewal: `gravitywell trust --save primary` shows the saved primary's certificate, says that its key doesn't match the saved pin, and saves the new pin once you trust it. A certificate of your own isn't renewed by the Pi-hole: its key changes only when you change it.
 
 ### Trust its certificate authority
 

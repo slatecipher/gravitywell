@@ -96,7 +96,7 @@ def test_save_writes_in_the_folder_given(tmp_path: Path) -> None:
 
 
 def test_save_writes_a_key_pin_in_place_of_verify(config_dir: Path) -> None:
-    pin = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="
+    pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 
     save_config(SavedPiHole("https://192.168.1.2", "primary-password", KeyPin(pin)))
 

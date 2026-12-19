@@ -13,7 +13,7 @@ from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
 #       -keyout /dev/null -subj "/CN=gravitywell test CA" -days 36500 \
 #       -addext "keyUsage=critical,keyCertSign,cRLSign" -out test/data/ca.pem
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
-PIN = "SPrzwT0c/K2z38GILZ68pcT6cCLeKBXAgvPwhpC61YQ="
+PIN = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 CA_SUBJECT = ((("commonName", "gravitywell test CA"),),)
 
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
