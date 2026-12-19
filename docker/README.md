@@ -1,32 +1,38 @@
 # Running gravitywell in Docker
 
-These files run
+To manage a Pi-hole from every computer on your network, run
 [`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md)
-as an HTTP server, so an MCP client such as Claude Code can manage a Pi-hole v6
-over the network. You don't need the gravitywell repository: `install.sh`
-downloads the three files the stack needs, and the image installs gravitywell
-from PyPI.
+on one machine, as an HTTP server. MCP clients such as Claude Code then connect
+to it.
+
+You don't need the gravitywell repository. `install.sh` downloads the three
+files the stack needs, and the image installs gravitywell from PyPI.
 
 ```
 MCP client ──HTTP + Bearer token──▶ caddy :8080 ──▶ gravitywell :8000 ──▶ Pi-hole(s)
 ```
 
-gravitywell's HTTP transport has no authentication, so only caddy is published:
-it passes on requests with the right bearer token and answers the rest `401`.
+gravitywell's HTTP transport has no authentication, so only caddy is published.
+It passes on requests with the right bearer token, and answers the rest `401`.
 
-You need Docker with Compose v2, on a Linux host or a Mac with Docker Desktop,
-that can reach your Pi-holes.
+You need Docker with Compose v2, on a Linux host or a Mac with Docker Desktop.
+It must reach your Pi-holes.
 
 ## 1. Prepare each Pi-hole
 
 On the Pi-hole to manage, and on a secondary if you'll replicate onto one:
 
-1. Under **Settings → Web interface / API** (Expert mode), generate an **app
-   password**. Turn two-factor authentication off: gravitywell can't send codes.
+1. Under **Settings → Web interface / API**, in Expert mode, generate an **app
+   password**.
 2. To let tools change settings or replicate, turn on
-   [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#settings-that-need-app_sudo):
-   `sudo pihole-FTL --config webserver.api.app_sudo true`, or in Docker, set
-   `FTLCONF_webserver_api_app_sudo=true` on the Pi-hole's container.
+   [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo):
+
+   ```sh
+   sudo pihole-FTL --config webserver.api.app_sudo true
+   ```
+
+   For a Pi-hole in Docker, set `FTLCONF_webserver_api_app_sudo=true` on its
+   container instead.
 
 ## 2. Set up the stack
 
@@ -36,12 +42,17 @@ On the host, `cd` to where you want the stack's folder, then:
 curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 ```
 
-It downloads the files into a new `gravitywell` folder, sets `user:` in
-`compose.yaml` to you, creates the bearer token in `token.env`, builds the
-image, runs `setup`, asks what the AI tools may do (see [Access](#access)), and
-starts the stack. Run it again from the same place to change the Pi-holes or the
-access: it keeps the files and the token it finds. Read it first, if you like:
-it's short.
+It downloads the files into a new `gravitywell` folder, and then:
+
+- Sets `user:` in `compose.yaml` to you.
+- Creates the bearer token in `token.env`.
+- Builds the image, and runs `setup` to save your Pi-holes.
+- Asks what the AI tools may do. See [Choosing the access level](#choosing-the-access-level).
+- Starts the stack.
+
+To change the Pi-holes or the access later, run it again from the same place.
+It keeps the files and the token it finds. It's short, so read it first if you
+like.
 
 <details>
 <summary>Or by hand</summary>
@@ -65,11 +76,12 @@ docker compose up -d
 
 </details>
 
-`setup` asks for each Pi-hole's URL and app password (hidden), logs in to check
-it, and saves it in `config/gravitywell/`, readable only by you. Use IP
-addresses: `.local` names don't resolve inside containers. Pi-hole's own
-certificate is self-signed, so answer `false` to checking it, or copy its CA
-into `config/` first and give `/config/<file>`.
+`setup` asks for each Pi-hole's URL and app password, and logs in to check it.
+It saves them in `config/gravitywell/`, readable only by you.
+
+- **Use IP addresses:** `.local` names don't resolve inside containers.
+- **For an `https://` URL,** trust the Pi-hole's key when `setup` offers to. See
+  [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
 
 ## 3. Connect
 
@@ -83,32 +95,43 @@ claude mcp get pihole        # Status: ✔ Connected
 ```
 
 In a Claude Code session that was already open, run `/mcp` to reconnect. Other
-clients: a streamable-HTTP connection to `http://<HOST>:8080/mcp`, with the
+clients need a streamable-HTTP connection to `http://<HOST>:8080/mcp`, with the
 header `Authorization: Bearer <token>`.
 
 Use the IP address rather than the host's name, unless your DNS serves that
-name: the token is sent in the clear, and a DNS search domain can turn a bare
-name, such as `myhost`, into `myhost.example.com`, which may be a server on
-the internet.
+name. The token is sent in the clear, and a DNS search domain can turn a bare
+name, such as `myhost`, into `myhost.example.com`, a server on the internet.
 
-To check that the token is enforced, from another machine,
-`curl -s -o /dev/null -w '%{http_code}\n' http://<HOST>:8080/mcp` prints `401`.
+To check that the token is enforced, run this from another machine. It prints
+`401`:
 
-## Access
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' http://<HOST>:8080/mcp
+```
 
-`install.sh` asks for the access level: `read` (the default) only looks,
-`write` also adds, and `destructive` also changes and deletes. Set up by hand,
-the server is read-only. To change the level, run the script again, or set
-`command:` in `compose.yaml`, such as
-`["--access", "write", "--areas", "dns,domains"]`, then run
-`docker compose up -d`.
-[Access levels](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#access-levels)
-and [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#areas)
+## Choosing the access level
+
+`install.sh` asks what the AI tools may do:
+
+- **`read`, the default:** only looks.
+- **`write`:** also adds.
+- **`destructive`:** also changes and deletes.
+
+Set up by hand, the server is read-only. To change the level, run the script
+again, or set `command:` in `compose.yaml`, then run `docker compose up -d`:
+
+```yaml
+command: ["--access", "write", "--areas", "dns,domains"]
+```
+
+[Choosing what the tools may do](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do)
+and [Serving fewer tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools)
 explain the options.
 
-With a secondary saved and `--access destructive`, the server also offers
-`replicate_to_secondary`, which **overwrites** the secondary's groups, lists,
-rules, clients and DNS settings, and restarts its FTL.
+> [!WARNING]
+> With a secondary saved and `--access destructive`, the server also offers
+> `replicate_to_secondary`. It **overwrites** the secondary's groups, lists,
+> rules, clients and DNS settings, and restarts its FTL.
 
 ## Operations
 
@@ -121,7 +144,9 @@ rules, clients and DNS settings, and restarts its FTL.
 | Check the version | `docker compose exec gravitywell pip show gravitywell clientx` |
 | Rotate the token | regenerate `token.env`, `docker compose up -d --force-recreate caddy`, update the client |
 
-An upgrade installs the latest release on PyPI: right after a release, PyPI can still serve the one before for a few minutes, so pin the new version to be sure. gravitywell is pre-1.0, so an upgrade can change its tools.
+An upgrade installs the latest release on PyPI. Right after a release, PyPI can
+still serve the one before for a few minutes, so pin the new version to be sure.
+gravitywell is pre-1.0, so an upgrade can change its tools.
 
 ## Security
 

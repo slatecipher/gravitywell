@@ -1,18 +1,23 @@
 # Errors
 
-gravitywell raises the errors of the libraries it's built on: ClientX for the Pi-hole's errors and for arguments it refuses, httpx2 for requests that fail, and Pydantic for data that doesn't fit a model.
+gravitywell raises the errors of the libraries it's built on:
 
-| Error | When |
+| Error | Raised for |
 |---|---|
-| `clientx.StatusError` | The Pi-hole answered with a `4xx` or `5xx` status, including a failed login. `error.response` holds its answer, and `error.body` the Pi-hole's explanation, [below](#the-pi-holes-errors). It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError` catches it too. |
-| `httpx2.RequestError` | The Pi-hole couldn't be reached: a connection refused, a name that doesn't resolve, a certificate that isn't trusted (`httpx2.ConnectError`), or a timeout (`httpx2.TimeoutException`). |
-| `clientx.ArgumentError` | gravitywell refused a call before sending anything: an argument that doesn't fit its type, or one of the [checks below](#arguments-gravitywell-refuses). It's a `ValueError`, and its message says why. |
-| `pydantic.ValidationError` | An argument model is invalid, such as a `TimeRange` without a timezone, or the Pi-hole's answer doesn't fit its model, which can happen with a Pi-hole release that changed it. |
-| `clientx.tools.ToolError` | From an AI tool's `call()` only: what went wrong, for the model. See [AI tools](ai-tools.md#calling-tools). |
+| `clientx.StatusError` | A `4xx` or `5xx` answer from the Pi-hole, a failed login included. |
+| `httpx2.RequestError` | A Pi-hole that can't be reached, such as a refused connection or a timeout. |
+| `clientx.ArgumentError` | A call gravitywell refused before sending anything. |
+| `pydantic.ValidationError` | An invalid argument model, or an answer that doesn't fit its model. |
+| `clientx.tools.ToolError` | An AI tool's `call()` that failed. See [Calling tools](ai-tools.md#calling-tools). |
 
-## The Pi-hole's errors
+- **`StatusError` is an `httpx2.HTTPStatusError`,** so `except httpx2.HTTPStatusError` catches it too.
+- **`ArgumentError` is a `ValueError`,** and its message says why.
+- **An untrusted certificate is a `RequestError`:** `httpx2.ConnectError`.
+- **A `ValidationError` from an answer** can mean a Pi-hole release changed it.
 
-The Pi-hole explains each error in its answer's body, as `{"error": {"key": ..., "message": ..., "hint": ...}}`, which the error's `body` holds as an `ErrorResponse`, from `gravitywell.models`. A failed login is the exception: a wrong password's `body` is a `SessionResponse`, whose `session.message` is `password incorrect`. A body that's neither, such as a proxy's error page, leaves `body` as `None`.
+## Handling the Pi-hole's errors
+
+To tell a refused change from a Pi-hole you can't reach, catch each:
 
 <!-- docs_src/errors/handling.py -->
 ```python
@@ -41,22 +46,35 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print(error)  # gravitywell refused, and deleted nothing
 ```
 
+The Pi-hole explains each error in its answer, which `error.body` holds:
+
+- **Most errors:** an `ErrorResponse`, from `gravitywell.models`, with the Pi-hole's `key`, `message` and `hint`.
+- **A failed login:** a `SessionResponse`. For a wrong password, its `session.message` is `password incorrect`.
+- **An answer that's neither,** such as a proxy's error page: `None`.
+
+### What each status usually means
+
 | Status | Usually means |
 |---|---|
-| `400 Bad Request` | An invalid value, such as a malformed IP address or regex, or an entry that exists already. The message names it. |
-| `401 Unauthorized` | A wrong password, from the login. After a login, the client handles a `401` itself: it logs in again once and repeats the request. |
-| `403 Forbidden` | With an application password, an endpoint that needs the Pi-hole's `app_sudo` setting: see [Settings that need `app_sudo`](connecting.md#settings-that-need-app_sudo). |
+| `400 Bad Request` | An invalid value, or an entry that exists already. The message names it. |
+| `401 Unauthorized` | A wrong password, at the login. |
+| `403 Forbidden` | A method that needs [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password. |
 | `404 Not Found` | No such item, such as a group that doesn't exist. |
-| `429 Too Many Requests` | From the login: every one of the Pi-hole's sessions is in use. Log out the ones apps left open, with [`api.sessions`](maintenance.md#sessions) or the web interface, or wait for them to expire. |
+| `429 Too Many Requests` | Every session is in use, at the login. |
+
+A client handles a `401` after its login itself: it logs in again once, and resends the request.
+
+For a `429`, end the sessions apps left open, with [`api.sessions`](maintenance.md#ending-sessions-apps-left-open) or the web interface, or wait for them to expire.
 
 ## Arguments gravitywell refuses
 
-Some calls would do harm Pi-hole doesn't guard against, or need checking that Pi-hole skips silently. gravitywell checks them first, and raises `clientx.ArgumentError`, naming the argument in `error.parameter`:
+Some calls would do harm the Pi-hole doesn't guard against, or fail without a word. gravitywell checks them first, and raises `ArgumentError`, with the argument's name in `error.parameter`:
 
-- An argument that doesn't fit its type, such as a rule type other than `allow` or `deny`, a `timer` that isn't positive, or text for a count. ClientX checks every call's arguments this way, leniently, so `"10"` for a count is fine. The error's cause is Pydantic's `ValidationError`.
-- Deleting the Default group, whatever its name.
-- A setting outside the [topics `api.config` covers](settings.md#other-settings), one it refuses to change, or a key Pi-hole doesn't have, which it would skip without a word.
-- Deleting a local DNS record, CNAME record, reverse server or static lease that doesn't exist, or a record that names other hostnames too.
-- A name or address with spaces, commas or `#` in a local DNS or CNAME record, which would change the entry Pi-hole stores.
-- An empty list of upstream servers, which would leave the Pi-hole resolving only its local records.
-- An `explain_client()` address that isn't an IP address.
+- **An argument that doesn't fit its type,** such as a rule type other than `allow` or `deny`. The check is lenient, so `"10"` for a count is fine.
+- **Deleting the Default group,** whatever its name.
+- **A setting `api.config` doesn't cover,** or one it refuses to change. A key the Pi-hole doesn't have counts too, since the Pi-hole would skip it silently. See [Changing other settings](settings.md#changing-other-settings).
+- **Deleting an entry that doesn't exist,** or a record that names other hostnames too.
+  - Entries: local DNS and CNAME records, reverse servers, static leases.
+- **A space, comma or `#` in a local DNS or CNAME record,** which would change the entry the Pi-hole stores.
+- **An empty list of upstream servers,** which would leave the Pi-hole resolving only its local records.
+- **An `explain_client()` address that isn't an IP address.**

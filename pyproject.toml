@@ -64,6 +64,8 @@ build-backend = "uv_build"
 dev = [
     # The `mcp` extra's dependencies, so tests and pyright see them.
     "clientx[fastmcp]>=0.17.0",
+    # scripts/api_reference.py reads the docstrings into docs/reference.md.
+    "griffe>=2.4.1",
     # scripts/release.py renders release_pr.md.j2 (make release-pr).
     "jinja2>=3.1.6",
     "pyright>=1.1.411",

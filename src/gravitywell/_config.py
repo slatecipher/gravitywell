@@ -1,4 +1,33 @@
-"""Saved Pi-holes: where they're kept, and loading and saving them."""
+"""Saved Pi-holes: where they're kept, and loading and saving them.
+
+A primary and an optional secondary are saved in two files, as AWS splits
+`config` from `credentials`, so more Pi-holes would be more sections:
+
+- `config.toml`: a section for each, with a required `url`, `http` or
+  `https` with a host, and either `verify` or `key_pin`. `verify` is `true`,
+  `false`, or a CA file relative to the folder. A misspelled key fails.
+- `credentials.toml`: a section of the same name for each, with its
+  `password`.
+
+The folder is `directory=`, else `$GRAVITYWELL_CONFIG_DIR`, else
+`$XDG_CONFIG_HOME/gravitywell` when it's absolute, else
+`~/.config/gravitywell`.
+
+- `load_config()` never reads the environment, and raises only
+  `FileNotFoundError` or `ValueError`, naming the file.
+- By choice, it doesn't check who can read `credentials.toml`. It keeps
+  Python's strict certificate checks, so on Python 3.13+ a CA without a key
+  usage extension, such as a Pi-hole's own, fails.
+- `save_config()`, for `setup`, creates the folder `700` and writes each file
+  `600`, replacing it in one step, `credentials.toml` first.
+- A `SavedPiHole`'s `verify` is as on disk: a `bool`, a CA file's `Path` or a
+  `KeyPin`. A `PiHoleConfig`'s is ready for a client, and an SSL context can't
+  give back its path. Neither extends the other, so pyright refuses one where
+  the other belongs.
+- 0.7's `primary.env` and `secondary.env` aren't read, checked for or removed:
+  a clean break. Only the CLI's error for a missing `credentials.toml`
+  mentions them.
+"""
 
 import os
 import ssl

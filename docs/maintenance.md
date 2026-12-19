@@ -1,8 +1,8 @@
 # Health and maintenance
 
-## Health checks
+## Checking the Pi-hole's health
 
-`api.insights.check_health()` checks the Pi-hole in one call, and says what's wrong in plain words, the most urgent first:
+To find out what's wrong with a Pi-hole, in plain words, call `api.insights.check_health()`:
 
 <!-- docs_src/maintenance/health.py -->
 ```python
@@ -18,34 +18,52 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print("Nothing to fix.")
 ```
 
-It reads the blocking status, the diagnosis messages, the versions, the subscribed lists and PADD's summary, and reports:
+It lists the most urgent findings first. It checks:
 
-- DNS that isn't running, blocking that's off, and blocklists with no domains.
-- Lists that couldn't be downloaded, and lists not downloaded yet.
-- The problems the Pi-hole reports on its diagnosis page.
-- A CPU at or above its temperature limit, RAM 90% used or more, and a 5-minute load at or above the CPU's cores.
-- Updates available for Pi-hole's core, web interface or FTL.
+- **DNS and blocking:** DNS that isn't running, blocking that's off, and blocklists with no domains.
+- **Lists:** lists that failed to download, or haven't downloaded yet.
+- **The Pi-hole's own diagnosis:** the problems on its diagnosis page.
+- **The machine:** a hot CPU, RAM 90% used, or a load at or above its cores.
+- **Updates:** new releases of Pi-hole's core, web interface or FTL.
 
-Its `HealthReport` holds the details behind each finding too, such as `messages`, `updates` and `problem_lists`.
+The report also holds the details behind each finding, such as `messages`, `updates` and `problem_lists`.
 
-For a quick look rather than a check, `api.padd.summary()` returns the Pi-hole's state as the PADD dashboard shows it: blocking, the last 24 hours' queries, the top domain, blocked domain and client, the cache, the machine's load, memory and temperature, and key settings. `full=True` adds the network interfaces and the versions.
+### Taking a quick look
 
-## Pi-hole information
+For the Pi-hole's state at a glance, as the PADD dashboard shows it, read `api.padd.summary()`:
+
+<!-- docs_src/maintenance/padd.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    padd = api.padd.summary()
+    print(f"Blocking {padd.blocking}, {padd.queries.percent_blocked:.1f}% of queries blocked")
+    print(f"Top blocked: {padd.top_blocked}, CPU at {padd.sensors.cpu_temp}")
+```
+
+It holds the blocking status, the last 24 hours' queries, the top domains and client, and the machine's load, memory and temperature. `full=True` adds the network interfaces and the versions.
+
+## Reading the Pi-hole's details
+
+Each of these returns one part of what the Pi-hole knows about itself:
 
 | Method | What it returns |
 |---|---|
-| `api.info.version()` | The installed versions of core, web and FTL, and the newest release of each, as `remote`. |
-| `api.info.messages()`, `message_count()` | The problems on the Pi-hole's diagnosis page, such as an invalid regex, a list that failed to download, or an unreachable upstream server. `delete_messages(ids)` deletes them once dealt with. |
+| `api.info.version()` | The installed versions of core, web and FTL, and the newest of each, as `remote`. |
+| `api.info.messages()`, `message_count()` | The problems on the Pi-hole's diagnosis page. `delete_messages(ids)` clears them. |
 | `api.info.system()` | The machine's uptime, memory, processes and CPU use. |
 | `api.info.host()` | Its operating system and hardware model. |
 | `api.info.sensors()` | Its hardware sensors and CPU temperature. |
-| `api.info.ftl()` | FTL's database contents, privacy level and resource use. |
-| `api.info.database()` | The query database's size and how many queries it holds. |
-| `api.info.metrics()` | FTL's DNS cache and reply counters, and its DHCP counters. |
+| `api.info.ftl()` | FTL's privacy level and resource use. |
+| `api.info.database()` | The query database's size, and how many queries it holds. |
+| `api.info.metrics()` | FTL's DNS cache, reply and DHCP counters. |
 
-## Logs
+## Following a log
 
-`api.logs.dnsmasq()`, `ftl()` and `webserver()` return the newest lines of the DNS resolver's, FTL's and the web server's logs. The Pi-hole keeps the last 512 lines of each. `lines=` keeps only the newest few, and `next_id=` from an earlier call returns only the lines written since, to follow a log:
+To read the Pi-hole's logs, or follow one as it's written, pass the `next_id` of the last call:
 
 <!-- docs_src/maintenance/logs.py -->
 ```python
@@ -66,34 +84,52 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
             log = api.logs.ftl()
 ```
 
-With its `debug.api` setting on, FTL logs the session ID of each request. gravitywell replaces each one with `<redacted>`, so a log never hands a session to a script or a model.
+- **`api.logs.dnsmasq()`, `ftl()`, `webserver()`:** the DNS resolver's, FTL's and the web server's logs. The Pi-hole keeps the last 512 lines of each.
+- **`lines=`:** only the newest few lines.
+- **`next_id=`:** only the lines written since the call that returned it.
 
-## Actions
+> [!NOTE]
+> With `debug.api` on, FTL logs each request's session ID. gravitywell replaces each with `<redacted>`, so a log never hands a session to a script or a model.
 
-The actions under `api.action` each change something at once, and their AI tools are marked destructive:
+## Running maintenance actions
+
+Each action under `api.action` changes something at once, so its AI tool is marked destructive:
 
 | Method | What it does |
 |---|---|
-| `api.action.update_gravity()` | Downloads every enabled list again and rebuilds the Pi-hole's database of their domains. It waits for the update, up to 10 minutes, and returns its output and whether it `succeeded`. |
-| `api.action.restart_dns()` | Restarts FTL, the Pi-hole's DNS server, web server and API: DNS and the API pause for a few seconds. Sessions survive it. |
-| `api.action.flush_logs()` | Deletes the last 24 hours of queries, from memory and from the query database, and the DNS resolver's log. |
+| `api.action.update_gravity()` | Downloads every enabled list again, and rebuilds the database of their domains. It waits up to 10 minutes, and returns the output and whether it `succeeded`. |
+| `api.action.restart_dns()` | Restarts FTL: DNS and the API pause for a few seconds. Sessions survive it. |
+| `api.action.flush_logs()` | Deletes the last 24 hours of queries, from memory and the database, and the DNS resolver's log. |
 | `api.action.flush_network()` | Forgets every device in the Pi-hole's network table. |
 
-## Network and DHCP
+## Seeing the devices on your network
 
-| Method | What it does |
+To see which devices use the Pi-hole, with their makers and addresses, list its network table:
+
+<!-- docs_src/maintenance/devices.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for device in api.network.devices(max_devices=20).devices:
+        addresses = ", ".join(address.ip for address in device.ips)
+        print(f"{device.mac_vendor:<20} {device.num_queries:>6} queries  {addresses}")
+```
+
+The most recently active come first. `api.network.delete_device(device_id)` removes one.
+
+| Method | What it returns |
 |---|---|
-| `api.network.devices(max_devices=10, max_addresses=3)` | The devices the Pi-hole has seen, the most recently active first, with their MAC addresses, makers, IP addresses, hostnames and query counts. |
-| `api.network.delete_device(device_id)` | Removes a device from the network table. |
-| `api.network.gateway()`, `interfaces()`, `routes()` | The Pi-hole machine's gateways, network interfaces and routes. |
-| `api.dhcp.leases()` | The addresses the Pi-hole's DHCP server has leased. |
-| `api.dhcp.delete_lease(ip)` | Ends a lease, freeing its address. |
+| `api.network.gateway()`, `interfaces()`, `routes()` | The Pi-hole machine's gateways, interfaces and routes. |
+| `api.dhcp.leases()` | The addresses the Pi-hole's DHCP server has leased. `delete_lease(ip)` ends one. |
 
-Static leases, which give a device the same address every time, are [settings](settings.md#static-dhcp-leases).
+To give a device the same address every time, add a [static lease](settings.md#giving-a-device-a-fixed-address).
 
-## Sessions
+## Ending sessions apps left open
 
-`api.sessions.list()` lists the sessions logged in to the Pi-hole, by number, with when each logged in and was last active, its address and user agent, and whether it's an app, the command line, or this client (`current_session`). `delete(session_id)` logs one out, such as one an app left open:
+A Pi-hole allows only a few sessions. To free the ones apps left open, list them and delete the idle ones:
 
 <!-- docs_src/maintenance/sessions.py -->
 ```python
@@ -110,11 +146,13 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
             api.sessions.delete(session.id)  # an app's session, idle for an hour
 ```
 
-Both need `app_sudo` with an application password. The list never includes session IDs, so it's safe to show.
+Each session has its number, when it logged in and was last active, its address and user agent. `current_session` marks this client's.
 
-## Teleporter backups
+The list never holds session IDs, so it's safe to show. Both methods need [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password.
 
-A Teleporter backup is a zip archive of the Pi-hole: its settings, with the local DNS records, password hashes and two-factor secret, its groups, lists, rules and clients, its DHCP leases, and its network devices and diagnosis messages. `api.teleporter.export()` streams it, so write it to a file as it comes:
+## Backing up a Pi-hole
+
+To back up a Pi-hole, write its Teleporter archive to a file as it arrives:
 
 <!-- docs_src/maintenance/backup.py -->
 ```python
@@ -130,7 +168,14 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
             file.write(chunk)
 ```
 
-`api.teleporter.restore()` restores an archive, overwriting what's there, part by part. `RestoreParts` chooses the parts, everything by default. FTL restarts afterwards. It also takes Pi-hole v5's `.tar.gz` backups:
+The zip archive holds the Pi-hole's settings, groups, lists, rules and clients, its DHCP leases, and its network table.
+
+> [!WARNING]
+> A backup holds the password hashes and the two-factor secret. Keep it as safe as a password.
+
+### Restoring a backup
+
+To restore an archive, pass its bytes to `api.teleporter.restore()`. `RestoreParts` chooses what to restore, everything by default:
 
 <!-- docs_src/maintenance/restore.py -->
 ```python
@@ -149,4 +194,6 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
     print("\n".join(restored.files))
 ```
 
-Both need `app_sudo` with an application password. They aren't AI tools: a backup holds the password hashes, and a restore overwrites everything, so neither is in a model's reach.
+A restore overwrites what's there, and restarts FTL. It also takes Pi-hole v5's `.tar.gz` backups.
+
+Both need [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password. Neither is an AI tool, so they're out of a model's reach.

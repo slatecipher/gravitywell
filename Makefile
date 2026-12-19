@@ -1,10 +1,10 @@
 .PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check release-pr
 
-# Formats and fixes, then copies the formatted samples into the docs.
+# Formats and fixes, then updates the docs from the formatted code.
 lint:
 	uv run ruff format src test docs_src scripts
 	uv run ruff check --fix src test docs_src scripts
-	uv run python scripts/sync_docs.py
+	$(MAKE) docs
 
 lint-ci:
 	uv run ruff format --check src test docs_src scripts
@@ -27,9 +27,13 @@ test:
 test-ci:
 	uv run pytest --cov=gravitywell --cov-report=term-missing --cov-fail-under=95
 
-# Copies each sample in docs_src/ into the code block that shows it in the docs.
+# Copies each sample in docs_src/ into the code block that shows it in the docs,
+# fills docs/reference.md's generated blocks from the docstrings, then joins
+# llms.txt and the pages it lists into llms-full.txt.
 docs:
 	uv run python scripts/sync_docs.py
+	uv run python scripts/api_reference.py
+	uv run python scripts/llms_full.py
 
 check: lint typecheck test
 

@@ -1,4 +1,10 @@
-"""The log endpoints, under `/logs`."""
+"""The log endpoints, under `/logs`.
+
+FTL's logs can hold session IDs: with `debug.api` on, it logs `Read
+sid="..."` for each request, and `sid = ...` after a database error. The
+methods redact them (`_SESSION_ID`), so a log never hands a model a session.
+When FTL changes, check its new log lines for one.
+"""
 
 import re
 from typing import Annotated, Literal

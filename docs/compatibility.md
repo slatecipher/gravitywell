@@ -1,10 +1,10 @@
 # Pi-hole compatibility
 
-gravitywell works with **Pi-hole v6** and its REST API. Pi-hole v5 and older had a different interface, which gravitywell doesn't support.
+gravitywell works with **Pi-hole v6** and its REST API. Pi-hole v5 and older had another interface, which gravitywell doesn't support.
 
 ## The release it's modeled on
 
-gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9. `gravitywell.PIHOLE_VERSIONS` records them, by component, as `api.info.version()` names them:
+gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
 
 <!-- docs_src/compatibility/versions.py -->
 ```python
@@ -19,13 +19,19 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print(f"This Pi-hole runs FTL {ftl}; gravitywell was tested against FTL {tested}.")
 ```
 
-FTL serves the API, so its version matters most. Other Pi-hole v6 releases work too, as long as the fields gravitywell reads stay the same:
+FTL serves the API, so its version matters most.
 
-- Each model reads only the fields gravitywell uses, and ignores the rest, so fields a newer release adds change nothing.
-- A field a release removes or changes raises a `pydantic.ValidationError` from the endpoint that returns it. Please [open an issue](https://github.com/slatecipher/gravitywell/issues) with the Pi-hole's versions.
-- Where Pi-hole's API specification and FTL disagree, gravitywell accepts what FTL sends. For a DNS server that isn't running, for example, FTL reports the blocking status `failure`, while the specification says `failed`: gravitywell accepts both.
+## Using another Pi-hole v6 release
 
-Each Pi-hole serves its own API specification, for its release, at `http://pi.hole/api/docs`.
+Other v6 releases work too, as long as the fields gravitywell reads stay the same:
+
+- **A field a release adds** changes nothing: each model ignores the fields it doesn't use.
+- **A field a release removes or changes** raises `pydantic.ValidationError` from the method that returns it. Please [open an issue](https://github.com/slatecipher/gravitywell/issues) with the Pi-hole's versions.
+
+Each Pi-hole serves the API specification of its own release, at `http://pi.hole/api/docs`.
+
+> [!NOTE]
+> Where Pi-hole's specification and FTL disagree, gravitywell accepts what FTL sends. For a DNS server that isn't running, FTL sends the blocking status `failure`, while the specification says `failed`.
 
 ## What it covers
 
@@ -34,7 +40,7 @@ Each Pi-hole serves its own API specification, for its release, at `http://pi.ho
 | `/api/auth` | `PiHoleAuth` logs in and out. `api.sessions` lists and deletes sessions. |
 | `/api/action` | `api.action` |
 | `/api/clients` | `api.clients` |
-| `/api/config` | `api.config`: typed methods for local DNS and CNAME records, upstream servers, reverse servers and static leases, and `settings()` and `update()` for the [topics it covers](settings.md#other-settings). |
+| `/api/config` | `api.config`, for [the settings it covers](settings.md#changing-other-settings). |
 | `/api/dhcp` | `api.dhcp` |
 | `/api/dns` | `api.dns` |
 | `/api/domains` | `api.domains` |
@@ -54,12 +60,12 @@ Each Pi-hole serves its own API specification, for its release, at `http://pi.ho
 
 | Endpoint | Why |
 |---|---|
-| `GET /api/auth` | It returns the session ID and CSRF token, which a tool would hand to a model. `PiHoleAuth` manages the session itself. |
+| `GET /api/auth` | It returns the session ID and CSRF token, which a tool would hand to a model. `PiHoleAuth` manages the session. |
 | `GET /api/info/client` | It echoes the request's headers, the session among them. |
-| `GET /api/info/login` | `api.dns.blocking()` already gives the DNS server's state. |
-| `/api/auth/app`, `/api/auth/totp` | They create an application password and a two-factor secret: credentials, which belong in the web interface. |
-| `/api/config` beyond the topics `api.config` covers | Settings such as the web server's, its passwords and `app_sudo` could lock you out of the Pi-hole. |
+| `GET /api/info/login` | `api.dns.blocking()` gives the DNS server's state already. |
+| `/api/auth/app`, `/api/auth/totp` | They create credentials, which belong in the web interface. |
+| `/api/config`, beyond the settings `api.config` covers | Settings such as the web server's and the passwords could lock you out. |
 | `/api/endpoints`, `/api/docs` | They describe the API itself. |
 | `POST /api/action/flush/arp` | An older name for `POST /api/action/flush/network`. |
 
-Two-factor authentication isn't supported: with it on, log in with an [application password](connecting.md#passwords).
+gravitywell can't send two-factor codes. With two-factor authentication on, log in with an [application password](connecting.md#using-an-application-password).

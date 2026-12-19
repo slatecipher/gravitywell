@@ -1,4 +1,14 @@
-"""The Pi-hole clients."""
+"""The Pi-hole clients.
+
+`PiHole` and `AsyncPiHole` mount one resource per API area, `insights` first,
+so its tools lead `list_tools`. They take only what a Pi-hole needs: the URL,
+a required `auth=`, `verify=` and `transport=`.
+
+- The base URL's path is set to `/api`, so callers pass the Pi-hole's URL with
+  or without it, and resource prefixes are relative to `/api`.
+- httpx2's `__exit__` doesn't call `close()`, nor `__aexit__` `aclose()`, so
+  the clients override all four, to log out.
+"""
 
 import ssl
 from types import TracebackType

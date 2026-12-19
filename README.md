@@ -19,11 +19,11 @@
 
 ## Overview
 
-gravitywell is a typed Python client for [Pi-hole](https://pi-hole.net)'s v6 REST API, in sync and async versions.
+gravitywell is a typed Python client for [Pi-hole](https://pi-hole.net)'s v6 REST API, sync and async.
 
-It handles the session for you, so you can get straight to work: pause blocking for five minutes, add an allow rule, or pull the last hour of blocked queries from one device. Answers come back as Pydantic models your editor can autocomplete.
+It handles the session, so you get straight to work: pause blocking for five minutes, add an allow rule, or read one device's blocked queries. Answers come back as Pydantic models your editor can autocomplete.
 
-It's built for AI agents too. Its methods double as tools with descriptions written for a model, and the insights tools answer questions like "why is this domain blocked?" in a single call. `gravitywell mcp` serves them to Claude and other MCP clients, read-only unless you allow more, on your own machine or, in Docker, on a server for your whole network.
+It's built for AI agents too. Each method is also a tool, with a description written for a model. `gravitywell mcp` serves them to Claude and other MCP clients, read-only unless you allow more.
 
 ## Install
 
@@ -31,19 +31,23 @@ It's built for AI agents too. Its methods double as tools with descriptions writ
 pip install gravitywell
 ```
 
-For the MCP server, install the `mcp` extra: `pip install "gravitywell[mcp]"`.
+For the MCP server, install the `mcp` extra:
 
-Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecipher/gravitywell/blob/mainline/llms.txt), a compact guide to gravitywell for models.
+```bash
+pip install "gravitywell[mcp]"
+```
+
+Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecipher/gravitywell/blob/mainline/llms.txt), a short guide to gravitywell for models, or [llms-full.txt](https://github.com/slatecipher/gravitywell/blob/mainline/llms-full.txt), the whole guide in one file.
 
 ## Quickstart
 
-Create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once: `gravitywell setup` asks for its URL and that password, logs in to check them, and saves them where only you can read them:
+First, create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once:
 
 ```bash
 gravitywell setup
 ```
 
-Then load it in your code:
+It asks for the Pi-hole's URL and that password, and logs in to check them. Then load it in your code:
 
 <!-- docs_src/readme/quickstart.py -->
 ```python
@@ -57,84 +61,64 @@ with PiHole(config.url, auth=auth, verify=config.verify) as api:
     summary = api.stats.summary()  # GET /api/stats/summary -> SummaryResponse
     print(f"{summary.queries.percent_blocked:.1f}% of queries blocked in the last 24 hours")
 
-    status = api.dns.blocking()  # GET /api/dns/blocking -> BlockingResponse
-    print(f"Blocking is {status.blocking}")  # enabled
-
     api.dns.set_blocking(False, timer=300)  # pause blocking for five minutes
 
-    why = api.insights.explain_domain(
-        "ads.example.com"
-    )  # rules, lists and recent queries in one call
+    # Why is it blocked? The rules, lists and recent queries, in one call.
+    why = api.insights.explain_domain("ads.example.com")
     for rule in why.rules:
         print(f"{rule.type} rule ({rule.kind}): {rule.domain}")
 ```
 
-- Rather than save the Pi-hole, you can give the client its URL and password yourself, such as from an environment variable: `PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))`. [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md) covers both.
-- The client logs in on its first request, reuses that session, and logs out when the `with` block ends: a Pi-hole allows only a few sessions at a time.
-- Each method returns a Pydantic model of the Pi-hole's answer, which your editor and type checker know field by field.
-- A `4xx` or `5xx` answer raises `clientx.StatusError`, an `httpx2.HTTPStatusError`, with the Pi-hole's reason in its `body`.
-- For async code, use `AsyncPiHole` and `await` each method, as [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md) explains.
+The client logs in on its first request, and logs out when the `with` block ends. To pass the URL and password yourself, see [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md). For async code, use [`AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
 
 ## Use it from Claude
 
-Create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once: `gravitywell setup` asks for its URL and that password, logs in to check them, and saves them where only you can read them. The commands below use `uvx`, which comes with [uv](https://docs.astral.sh/uv/getting-started/installation/) and runs gravitywell without installing it:
+To manage your Pi-hole by asking Claude, save it with `gravitywell setup`, then add the server to Claude Code:
 
 ```bash
 uvx gravitywell setup
-```
-
-Then add the server to Claude Code:
-
-```bash
 claude mcp add --scope user pihole -- \
   uvx --from "gravitywell[mcp]" gravitywell mcp
 ```
 
-Ask "is my Pi-hole healthy?", "why is this site blocked?" or "which device keeps asking for this domain?". It serves read-only tools until you allow more with `--access write` or `--access destructive`, which with a secondary saved also lets it sync the two. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop and other MCP clients, and choosing which tools to serve.
+`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/), and runs gravitywell without installing it.
+
+Ask "is my Pi-hole healthy?" or "why is this site blocked?". The server is read-only until you allow more with `--access write` or `--access destructive`. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop, other clients, and choosing tools.
 
 ### On a server, in Docker
 
-To run the server on one machine for every computer on your network, such as a home server next to your Pi-hole, use the [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md). One command downloads it, saves your Pi-holes and starts it, with gravitywell behind [Caddy](https://caddyserver.com), which asks for a bearer token:
+To serve every computer on your network from one machine, run the [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
 ```
 
-It prints the `claude mcp add` command that connects Claude Code to it. [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) covers what the script does, access levels, upgrades and security.
+It saves your Pi-holes, starts gravitywell behind [Caddy](https://caddyserver.com), which asks for a bearer token, and prints the `claude mcp add` command to connect.
 
 ## Features
 
-- **The whole API.** Blocking, domain rules, lists, groups and clients, search, statistics, activity history, the query log, settings, DHCP, the network, diagnosis, logs, actions, sessions, and Teleporter backups.
-- **Typed throughout.** Pydantic v2 models for every answer, `Literal` types for fixed sets of values, and times as `datetime` objects in UTC. The package type-checks in pyright's strict mode.
-- **Sessions handled.** One login per client, shared by concurrent requests, renewed once when it expires, sent in a header rather than the URL, and logged out on close.
-- **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods, built on httpx2.
-- **AI tools.** Every endpoint is also a tool for a model, with descriptions written for one, JSON Schemas, safety hints, and errors it can act on. The insights tools answer common questions in one call: why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
-- **Several Pi-holes.** `combine_stats()` combines two Pi-holes' statistics as one network's, counting a device that uses both once, and the MCP server offers it to a model.
-- **Replicas.** `replicate()` copies a primary Pi-hole's groups, lists, domain rules and clients, and its DNS settings, to a secondary, keeping the secondary's own passwords and network settings.
-- **An MCP server.** `gravitywell mcp` serves the tools to Claude and other MCP clients, read-only by default, and only the areas you choose: on your machine, or over HTTP from a [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) that asks for a token.
-- **Saved Pi-holes.** `gravitywell setup` saves a primary Pi-hole, and optionally a secondary, which `load_config()` loads, `gravitywell mcp` serves and `gravitywell replicate` keeps in step.
-- **Guard rails.** It won't delete the Default group, change settings that could lock you out, hand a model the session or the password hashes, or let a misspelled setting slip past silently, as Pi-hole would.
+- **The whole API.** Blocking, rules, lists, groups, statistics, the query log, settings, DHCP, logs, actions and backups. See the [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md).
+- **Typed throughout.** Pydantic v2 models for every answer, and times as `datetime`s in UTC. The package passes pyright's strict mode.
+- **Sessions handled.** One login per client, renewed when it expires, and logged out on close. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
+- **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods.
+- **AI tools.** Each method is a tool, with safety hints and errors a model can act on. See [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md).
+- **Answers in one call.** The insights tools explain why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
+- **Two Pi-holes.** `combine_stats()` combines their statistics, and `replicate()` copies a primary to a secondary. See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary).
+- **An MCP server.** `gravitywell mcp` serves the tools you choose, on your machine or [in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md).
+- **Pinned HTTPS.** `gravitywell trust` pins a Pi-hole's own certificate by its key. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
+- **Guard rails.** It won't delete the Default group, change settings that could lock you out, or hand a model the session.
 
 ## Guide
 
-- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, HTTPS certificates, and `app_sudo`.
-- [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): `AsyncPiHole`, concurrent requests and streaming.
-- [Blocking and allowing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md): pausing blocking, domain rules, lists, groups and clients, and why a domain is blocked.
-- [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md): local DNS records, upstream servers, reverse servers, static leases, and other settings.
-- [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md): totals, top lists, time ranges, and the query log.
-- [Health and maintenance](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md): health checks, logs, actions, the network, sessions, and backups.
-- [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md) and [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
-- [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md) and the [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md).
-- [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md): the MCP server on a server, over HTTP behind a bearer token, set up with one command.
-- [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md): every method, the endpoint it calls, and how its tool is marked.
+The [guide](https://github.com/slatecipher/gravitywell/blob/mainline/docs/README.md) has a page per task, from connecting to serving AI tools.
 
 ## Compatibility
 
-gravitywell supports Pi-hole v6, whose REST API replaced v5's interface, on Python 3.12 and newer. It was modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9, which `gravitywell.PIHOLE_VERSIONS` records. [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md) covers newer releases, and the few endpoints gravitywell leaves out.
+gravitywell supports Pi-hole v6, on Python 3.12 and newer. It was modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9, which `gravitywell.PIHOLE_VERSIONS` records. [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md) covers newer releases, and what gravitywell leaves out.
 
 ## Project status
 
-gravitywell is pre-1.0, so its API may change between minor versions. Changes are listed in the [changelog](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md). It's maintained in spare time: issues and pull requests are welcome, and [CONTRIBUTING.md](https://github.com/slatecipher/gravitywell/blob/mainline/CONTRIBUTING.md) explains how to set up and check a change.
+gravitywell is pre-1.0, so its API may change between minor versions. The [changelog](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md) lists each change. It's maintained in spare time. Issues and pull requests are welcome, and [CONTRIBUTING.md](https://github.com/slatecipher/gravitywell/blob/mainline/CONTRIBUTING.md) explains how to set up and check a change.
 
 ## Acknowledgments
 
