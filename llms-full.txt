@@ -1,0 +1,2728 @@
+# gravitywell
+
+> gravitywell is a third-party, typed Python client for the Pi-hole v6 REST API, on Python 3.12+, built on ClientX, httpx2 and Pydantic v2. `PiHole` (sync) and `AsyncPiHole` (async) group the API's endpoints by area, such as `api.dns` and `api.stats`. Each method returns a Pydantic model of the Pi-hole's whole answer. The same methods are AI tools, and `gravitywell mcp` serves them over MCP.
+
+Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for the MCP server. gravitywell depends on `httpx2`, which is a different package from `httpx`: import `httpx2`, not `httpx`.
+
+**Rules for code that uses gravitywell.** Each links to the section that explains it.
+
+1. Import the clients and the auth from `gravitywell`, and models only from `gravitywell.models`. See [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md).
+   - From `gravitywell`: `PiHole`, `AsyncPiHole`, `PiHoleAuth`, `replicate`, `combine_stats`.
+2. Pass the Pi-hole's URL, such as `http://pi.hole`: the client sets the path to `/api` itself. See [The Pi-hole's URL](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#the-pi-holes-url).
+3. Always pass `auth=PiHoleAuth(password)`, with an application password read from the environment, a secret store or `load_config()`. Never write a password into code. See [Using an application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password).
+4. Create one client per Pi-hole, reuse it, and close it: a Pi-hole allows only a few sessions, and closing logs out. Give each Pi-hole's client its own `PiHoleAuth`. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
+5. Load saved Pi-holes with `load_config().primary` or `.secondary`, from `gravitywell.config`. Each has `url`, `password` and `verify`, for the client. See [Loading them](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#loading-them).
+6. For a Pi-hole's own HTTPS certificate, pass `verify=pihole_key(pin)`, from `gravitywell.tls`, with the pin `gravitywell trust HOST` prints. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
+7. Read a result's fields: methods return the whole body as a model, such as `api.dns.blocking().blocking`, never a bare list. See [What a client returns](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#what-a-client-returns).
+8. Pass `datetime`s with a timezone in a `TimeRange`: a naive one raises `pydantic.ValidationError`. See [Looking further back](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#looking-further-back).
+9. `update()` and `move()` replace an item's settings: pass its `comment` again to keep it. See [Changing or removing a rule](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#changing-or-removing-a-rule).
+10. Expect `403` from settings changes, sessions and Teleporter with an application password, unless the Pi-hole's `webserver.api.app_sudo` is on. See [Turning on `app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo).
+11. Use the insights methods rather than combining endpoints yourself. See [Insights tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#insights-tools).
+    - Methods: `api.insights.explain_domain()`, `explain_client()`, `check_health()`.
+12. Catch `clientx.StatusError` for the Pi-hole's errors: its `body` holds the Pi-hole's reason. See [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md).
+13. In tests, pass `transport=httpx2.MockTransport(handler)`, and answer the login at `/api/auth` with `{"session": {"sid": "test"}, "took": 0}`. See [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
+14. Use the current names. Older releases had others, which no longer exist:
+    - `load_config()` takes no name, and there's no `load_configs()`.
+    - The command is `gravitywell mcp`, and `--env` goes before it: `gravitywell --env mcp`. There's no `gravitywell-mcp`, `--url`, `--verify`, `--allow-writes` or `--transport`.
+
+gravitywell supports Pi-hole v6 only. It was modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9, which `gravitywell.PIHOLE_VERSIONS` records.
+
+A complete script:
+
+```python
+import os
+from datetime import UTC, datetime, timedelta
+
+from clientx import StatusError
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.models import ErrorResponse, TimeRange
+
+# One client, with an application password from the environment.
+# Leaving the `with` block logs out.
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    # Each method returns a model of the whole response body: read its fields.
+    print(api.dns.blocking().blocking)  # "enabled", "disabled", "failure" or "unknown"
+    for domain in api.stats.top_domains(blocked=True, count=5).domains:
+        print(domain.domain, domain.count)
+
+    # The query database, over a time range whose datetimes have a timezone.
+    last_week = TimeRange(start=datetime.now(UTC) - timedelta(days=7))
+    print(api.stats.database.summary(last_week).sum_queries)
+
+    # A change, then what decides the domain now, in one call.
+    added = api.domains.add("deny", "exact", "ads.example.com", comment="Banner ads")
+    if added.processed and added.processed.errors:
+        print(added.processed.errors[0].error)
+    print(api.insights.explain_domain("ads.example.com").rules)
+
+    # A 4xx or 5xx raises clientx.StatusError, with the Pi-hole's reason in its body.
+    try:
+        api.config.add_dns_record("192.168.1.10", "nas.lan")
+    except StatusError as error:
+        if isinstance(error.body, ErrorResponse):
+            print(error.response.status_code, error.body.error.message)
+```
+
+## Features
+
+Beyond the example, in the order a script grows, each explained in one section of the guide:
+
+- [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes): `gravitywell setup`, then `load_config()`
+- [Pinning a certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key): `gravitywell trust`, and `trust --save` after a renewal
+- [Reading the password at each login](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#reading-the-password-at-each-login): `PiHoleAuth(function)`
+- [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking): `api.dns.set_blocking(False, timer=300)`
+- [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices): groups and clients
+- [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings): `api.config.settings()` and `update()`, within an allowlist
+- [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log): filters, `*` wildcards, and paging with `cursor`
+- [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics): `combine_stats()`
+- [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary): `replicate()`
+- [Backing up a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole): Teleporter, for Python code only
+- [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): `AsyncPiHole`, with the same methods to `await`
+- [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools(api)`, with safety hints
+- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): `gravitywell mcp`, its access levels and areas
+
+## Docs
+
+The pages, in the order you'd use gravitywell: connecting, the API's areas, async, errors and tests, then AI tools.
+
+- [llms-full.txt](https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/llms-full.txt): every page below in one file
+- [README](https://github.com/slatecipher/gravitywell/blob/mainline/README.md): overview, install, a quickstart, and the MCP server in Claude Code
+- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, several Pi-holes, replicating, saved Pi-holes, HTTPS, `app_sudo`
+- [Blocking and allowing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md): pausing blocking, rules, lists and gravity, groups, why a domain is blocked
+- [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md): local DNS and CNAME records, upstreams, reverse servers, static leases, other settings, what restarts FTL
+- [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md): totals and top lists, two Pi-holes, activity, time ranges, the query log and its statuses
+- [Health and maintenance](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md): health checks, PADD, the Pi-hole's details, logs, actions, devices, sessions, backups
+- [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): closing, requests at once, streaming a backup
+- [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md): what gravitywell raises, the Pi-hole's statuses, the calls it refuses
+- [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md): `MockTransport`, answering the login, checking requests, failures
+- [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools`, safety hints, insights tools, calling tools, what stays out of a model's reach
+- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): install, saved Pi-holes, two Pi-holes, the environment, Claude Code and Desktop, access levels, areas, HTTP, `create_server`
+- [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md): the MCP server over HTTP behind Caddy and a bearer token
+- [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md): every public name, and each method's endpoint, return model and tool hint
+- [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md): the release it's modeled on, other releases, what it covers and leaves out
+- [CHANGELOG](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions
+
+## Optional
+
+- [CONTRIBUTING](https://github.com/slatecipher/gravitywell/blob/mainline/CONTRIBUTING.md): development setup and conventions for contributing to gravitywell itself
+- [SECURITY](https://github.com/slatecipher/gravitywell/blob/mainline/SECURITY.md): how to report a vulnerability
+- [ClientX's llms.txt](https://github.com/slatecipher/ClientX/blob/mainline/llms.txt): the library gravitywell's clients and tools are built on
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md
+
+# Connecting to a Pi-hole
+
+A client takes the Pi-hole's URL, and a `PiHoleAuth` with its password:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+
+with PiHole("http://pi.hole", auth=auth) as api:  # logs in on the first request
+    versions = api.info.version().version
+    print(f"FTL {versions.ftl.local.version}")
+# Leaving the block logged out.
+```
+
+The client logs in on its first request, and reuses that session after it. Leaving the `with` block logs out.
+
+## The Pi-hole's URL
+
+Pass the address of the Pi-hole's web interface, such as `http://pi.hole` or `http://192.168.1.2`. Add the port if it isn't the default, such as `http://192.168.1.2:8080`.
+
+The REST API is under `/api`, and the client sets the URL's path to it. So `http://pi.hole/api` works too, and a path such as `/admin` is replaced.
+
+## Using an application password
+
+Log in with an application password rather than the main one. Create it in the web interface, under **Settings › Web interface / API**:
+
+- **It keeps the main password out of your scripts.**
+- **It works with two-factor authentication on.** gravitywell can't send two-factor codes, so it's then the only way to log in.
+
+Read it from the environment or a secret store, rather than writing it in your code:
+
+```bash
+export PIHOLE_PASSWORD='...'   # or a .env file your app loads
+```
+
+Some settings refuse an application password until you [turn on `app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo).
+
+A Pi-hole without a password still takes a login, with an empty one: `PiHoleAuth("")`.
+
+### Reading the password at each login
+
+To pick up a new password without a restart, such as a Kubernetes secret updated in place, pass a function that returns it:
+
+```python
+import os
+from pathlib import Path
+
+from gravitywell import PiHole, PiHoleAuth
+
+# The path of a file that holds the password, such as a Docker or Kubernetes secret.
+password_file = Path(os.environ["PIHOLE_PASSWORD_FILE"])
+
+def read_password() -> str:
+    # `echo password > file` ends the file with a newline, which isn't part of the password.
+    return password_file.read_text().strip()
+
+# PiHoleAuth calls read_password() at each login: before the first request, and after a 401.
+with PiHole("http://pi.hole", auth=PiHoleAuth(read_password)) as api:
+    print(api.dns.blocking().blocking)
+```
+
+`PiHoleAuth` calls it before the first request, and again after a `401`.
+
+> [!NOTE]
+> `AsyncPiHole` calls the function in its event loop, so keep it quick. Reading a file is, but a password manager's command can take a second.
+
+## Keeping one client for an app
+
+A Pi-hole allows only a few sessions, so an app that runs all day keeps one client, and closes it when it exits:
+
+```python
+import atexit
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+# One client for the whole app: it logs in once and reuses the session.
+api = PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
+atexit.register(api.close)  # log out when the app exits
+
+def blocked_today() -> int:
+    return api.stats.summary().queries.blocked
+
+print(blocked_today())
+```
+
+A client looks after its session:
+
+- **It logs in once.** Concurrent requests share the login.
+- **It logs in again after a `401`,** once, when the session has expired, and resends the request.
+- **It logs out when it closes,** so its session doesn't hold one of the Pi-hole's few until it expires.
+
+Close a client by leaving its `with` block, or with `close()`, or `await aclose()` for `AsyncPiHole`.
+
+To see the sessions logged in to a Pi-hole, and end the ones apps left open, use [`api.sessions`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#ending-sessions-apps-left-open).
+
+## Talking to several Pi-holes
+
+For two Pi-holes, such as a primary and a replica, create a client for each, with its own `PiHoleAuth`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+# Each Pi-hole has its own application password, and each client its own PiHoleAuth.
+primary_auth = PiHoleAuth(os.environ["PIHOLE_PRIMARY_PASSWORD"])
+secondary_auth = PiHoleAuth(os.environ["PIHOLE_SECONDARY_PASSWORD"])
+
+with (
+    PiHole("http://192.168.1.2", auth=primary_auth) as primary,
+    PiHole("http://192.168.1.3", auth=secondary_auth) as secondary,
+):
+    # Devices send their queries to either Pi-hole, so pause blocking on both: a domain one lets
+    # through, the other would still block.
+    for api in (primary, secondary):
+        api.dns.set_blocking(False, timer=300)
+# Leaving the block logged out of both.
+```
+
+An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other.
+
+To change both Pi-holes, make each change through each client, or make it on the primary and [copy it to the secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md#sending-requests-at-once).
+
+## Copying a primary to a secondary
+
+To give devices the same answers from either Pi-hole, copy the primary's rules, lists and settings to the secondary with `replicate()`:
+
+```python
+from gravitywell import PiHole, PiHoleAuth, replicate
+from gravitywell.config import load_config
+
+configs = load_config()
+if configs.secondary is None:
+    raise SystemExit("Save a secondary Pi-hole with `gravitywell setup` first.")
+primary_config, secondary_config = configs.primary, configs.secondary
+
+with (
+    PiHole(
+        primary_config.url, auth=PiHoleAuth(primary_config.password), verify=primary_config.verify
+    ) as primary,
+    PiHole(
+        secondary_config.url,
+        auth=PiHoleAuth(secondary_config.password),
+        verify=secondary_config.verify,
+    ) as secondary,
+):
+    report = replicate(primary, secondary)
+
+print("Restored:", ", ".join(report.tables))
+print("Changed:", ", ".join(report.changed) or "nothing")
+print("Skipped:", ", ".join(report.skipped) or "nothing")
+```
+
+It copies once. The secondary doesn't follow later changes, so run it again after them, such as with `gravitywell replicate` from cron. For `AsyncPiHole` clients, use `areplicate()`.
+
+It never changes the primary, and it reads both Pi-holes before it changes the secondary. With application passwords, both need [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo).
+
+### What it copies
+
+- **The gravity tables,** which replace the secondary's own. It restores them from a Teleporter backup of the primary, kept in memory.
+  - Tables: groups, lists, domain rules, clients.
+- **The `dns`, `resolver` and `database` settings that differ,** in one change. They include the local DNS records, upstreams and blocking mode.
+
+The secondary keeps:
+
+- **Its passwords and web server settings,** which a Teleporter restore of the settings would overwrite.
+- **Its DHCP, NTP and other settings.**
+- **The settings that describe its own machine.**
+  - Settings: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply`, `dns.hostRecord`.
+- **Each setting an environment variable sets on it,** such as an `FTLCONF_` variable in Docker. The API can't change those, so the report lists them in `skipped`.
+
+### What to expect
+
+- **Its DNS pauses for a few seconds.** The restore restarts the secondary's FTL, and `replicate()` waits for it to come back. A setting that restarts FTL pauses it again.
+- **It then updates the secondary's gravity,** which takes seconds to minutes. With `update_gravity=False`, a new list blocks nothing until the secondary's next update.
+
+> [!NOTE]
+> A failure after the restore, such as a refused setting, leaves the secondary's gravity tables replaced. Run it again once you've fixed the cause.
+
+## Saving your Pi-holes
+
+To give every script and command your Pi-holes without passing a URL and password each time, save them once:
+
+```bash
+gravitywell setup
+```
+
+It asks for a primary Pi-hole, and optionally a secondary. For each, it asks for the URL and the [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. For an `https://` URL, it first offers to [pin the certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
+
+The `gravitywell` command comes with `pip install gravitywell`. [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
+
+### Changing what's saved
+
+Run `gravitywell setup` again. Each question offers the saved answer, so Enter keeps it, the password included. A saved pin the Pi-hole's key still matches is kept without asking.
+
+To change one Pi-hole and keep the other, name it:
+
+```bash
+gravitywell setup --pihole secondary   # also adds a secondary
+```
+
+### Loading them
+
+To connect to a saved Pi-hole from Python, load it with `load_config()`, from `gravitywell.config`:
+
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
+
+# The saved primary, or `.secondary`, which is None when none is saved.
+config = load_config().primary
+
+with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+    print(api.dns.blocking().blocking)
+```
+
+Each saved Pi-hole has its `url`, its `password` and `verify`, ready for a client's `verify=`. `load_config()` reads only the saved files, never the environment.
+
+To go through each saved Pi-hole, iterate:
+
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
+
+# The primary, then the secondary if one is saved.
+for config in load_config():
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        print(config.url, api.dns.blocking().blocking)
+```
+
+### Saving them elsewhere
+
+They're saved in `~/.config/gravitywell` by default. To use another folder, set one of these. gravitywell uses the first that's set, for every command and for `load_config()`:
+
+1. `--config DIR` before the subcommand, as in `gravitywell --config DIR setup`, or `load_config(directory=...)` in Python.
+2. The environment variable `GRAVITYWELL_CONFIG_DIR`.
+3. `$XDG_CONFIG_HOME/gravitywell`, when `XDG_CONFIG_HOME` is an absolute path.
+
+The first two are used as given, with no `gravitywell` folder inside. `load_config()` must read the folder `setup` saved in, so pass the same `directory=`, or set `GRAVITYWELL_CONFIG_DIR` for both.
+
+### Writing the files by hand
+
+`setup` writes two files in the folder, each readable only by you:
+
+| File | What it holds |
+|---|---|
+| `config.toml` | Each Pi-hole's `url`, and its `verify` or `key_pin`. |
+| `credentials.toml` | Each Pi-hole's `password`, in a section of the same name. |
+
+```toml
+[primary]
+url = "http://192.168.1.2"
+verify = true
+
+[secondary]
+url = "https://192.168.1.3"
+key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="  # in place of verify
+```
+
+```toml
+# credentials.toml
+[primary]
+password = "..."
+
+[secondary]
+password = "..."
+```
+
+Each section needs a `url`, and either `verify` or `key_pin`, so a misspelled key fails rather than falling back to a default:
+
+- **`verify`:** `true`, `false`, or the path of the Pi-hole's [certificate authority](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#trusting-its-certificate-authority), relative to the folder.
+- **`key_pin`:** the [pin of its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
+
+A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. Each names the file to fix.
+
+> [!TIP]
+> Write a password in single quotes, `'...'`, so TOML reads it as written, unless it holds a `'`.
+
+## Connecting over HTTPS
+
+A Pi-hole serves HTTPS with a certificate it signs itself, for the name `pi.hole`. Python doesn't trust it, so tell the client what to trust, with `verify=`. Pinning its key is the simplest.
+
+### Pinning its key
+
+To trust your Pi-hole at whatever address you reach it, pin its certificate's key. Print the pin with `gravitywell trust`, which sends nothing:
+
+```bash
+gravitywell trust 192.168.1.2      # or its URL: gravitywell trust https://192.168.1.2:8443
+```
+
+```text
+Pi-hole:      192.168.1.2:443
+Subject:      CN=pi.hole
+Expires:      2036-12-01
+Fingerprint:  SHA256 A0:04:85:7C:...
+Key pin:      e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI=
+```
+
+Check that it's your Pi-hole: compare the fingerprint with the one your browser shows for the web interface. Then pass the pin to `pihole_key()`, from `gravitywell.tls`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.tls import pihole_key
+
+# The pin `gravitywell trust 192.168.1.2` printed: the SHA-256 of the certificate's public key.
+verify = pihole_key("e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI=")
+
+auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+with PiHole("https://192.168.1.2", auth=auth, verify=verify) as api:
+    print(api.dns.blocking().blocking)
+```
+
+The client checks the key right after the handshake, before it sends the password. Another key raises `httpx2.ConnectError`.
+
+`gravitywell setup` offers to pin the key for you. With [`--env`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names), set `PIHOLE_KEY_PIN`.
+
+### When the Pi-hole renews its certificate
+
+A Pi-hole renews its own certificate every 45 days, by default, with a new key. Your pin then refuses it. To pin the new key of a saved Pi-hole, run:
+
+```bash
+gravitywell trust --save primary   # or --save secondary
+```
+
+It shows the new certificate, and saves its pin once you trust it.
+
+To keep one key instead, turn off the renewal on the Pi-hole, and make a certificate that lasts about 30 years:
+
+```bash
+sudo pihole-FTL --config webserver.tls.validity 0
+sudo pihole-FTL --gen-x509 /etc/pihole/tls.pem
+sudo systemctl restart pihole-FTL
+```
+
+Then pin its new key. A certificate of your own isn't renewed by the Pi-hole, so its key changes only when you change it.
+
+### Trusting its certificate authority
+
+To check the certificate the usual way, copy the Pi-hole's certificate authority, `/etc/pihole/tls_ca.crt`, and trust it:
+
+```python
+import os
+import ssl
+
+from gravitywell import PiHole, PiHoleAuth
+
+# The certificate authority the Pi-hole created, copied from /etc/pihole/tls_ca.crt on the Pi-hole.
+context = ssl.create_default_context(cafile="tls_ca.crt")
+
+auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+with PiHole("https://pi.hole", auth=auth, verify=context) as api:
+    print(api.dns.blocking().blocking)
+```
+
+Connect by the name in the Pi-hole's `webserver.domain` setting, `pi.hole` by default: the certificate is valid only for it. The Pi-hole makes a new authority each time it [renews its certificate](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#when-the-pi-hole-renews-its-certificate), so copy it again then.
+
+Python 3.13 and later refuse the authority a Pi-hole makes, with `CA cert does not include key usage extension`. Python 3.12 accepts it. On 3.13 and later, either:
+
+- **Use `pihole_certificate()`,** from `gravitywell.tls`. It takes the authority or the certificate, relaxes that check, and skips the name check, so it works at an IP address.
+- **Give the Pi-hole a certificate of your own,** as Pi-hole's [TLS documentation](https://docs.pi-hole.net/api/tls/) explains.
+
+> [!NOTE]
+> A saved Pi-hole's `verify`, and the MCP server's `PIHOLE_VERIFY`, keep Python's strict checks. On 3.13 and later, [pin the key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key) instead.
+
+### Skipping the check
+
+`verify=False` skips the check. The connection is still encrypted, but anyone who can intercept it could pose as the Pi-hole and read the password. Use it only on a network you trust.
+
+## Turning on `app_sudo`
+
+With an application password, a Pi-hole answers some methods with `403 Forbidden`, unless its `webserver.api.app_sudo` setting is on:
+
+- **Changing [settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md):** every `api.config` method that changes something. Reading works without it.
+- **[Sessions](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#ending-sessions-apps-left-open):** `api.sessions.list()` and `delete()`.
+- **[Teleporter backups](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole):** `api.teleporter.export()` and `restore()`.
+
+Turn it on in the web interface, under **Settings › All settings**, or on the Pi-hole:
+
+```bash
+sudo pihole-FTL --config webserver.api.app_sudo true
+```
+
+Each of these methods' descriptions says so, so an AI model that gets a `403` can tell you what to change.
+
+## What a client returns
+
+`PiHole` is an `httpx2.Client`, and `AsyncPiHole` an `httpx2.AsyncClient`, built with [ClientX](https://github.com/slatecipher/ClientX). They take the URL, `auth=`, `verify=`, and `transport=` for [tests](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
+
+- **Each method returns a model of the whole response body,** from `gravitywell.models`. Each has `took`, the seconds the Pi-hole spent.
+- **Times are `datetime`s in UTC.**
+- **A `4xx` or `5xx` answer raises `httpx2.HTTPStatusError`.** See [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md).
+- **Requests use httpx2's default timeouts,** but a gravity update waits up to 10 minutes.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md
+
+# Blocking and allowing
+
+A Pi-hole blocks a domain by answering its DNS queries itself, so the device asking never reaches it. What it blocks comes from:
+
+- **Blocklists**, which it downloads by URL, and **allowlists**, which exempt their domains. See [Subscribing to a list](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#subscribing-to-a-list).
+- **Rules** you add for one domain or a pattern. See [Blocking or allowing a domain](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#blocking-or-allowing-a-domain).
+- **Groups**, which decide whose queries each list and rule applies to. See [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices).
+
+For each query, the Pi-hole checks the lists and rules of the client's groups in this order. The first match decides:
+
+1. An allow rule, exact or regex: allowed.
+2. An exact deny rule: blocked.
+3. An allowlist's domain: allowed.
+4. A blocklist's domain: blocked.
+5. A regex deny rule: blocked.
+
+A domain nothing matches is allowed.
+
+## Pausing blocking
+
+To let every domain through for a while, such as to test a site that breaks, turn blocking off with a timer:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.dns.set_blocking(False, timer=300)  # every domain gets through for five minutes
+
+    status = api.dns.blocking()
+    print(status.blocking, status.timer)  # disabled 299.9
+
+    api.dns.set_blocking(True)  # back on now, cancelling the timer
+```
+
+The Pi-hole turns blocking back on by itself when the timer ends. Without `timer=`, the change lasts until you change it again. It applies to every device that uses the Pi-hole.
+
+`api.dns.blocking()` reads the status:
+
+- **`enabled` or `disabled`:** as set.
+- **`failure`:** the Pi-hole's DNS server isn't running.
+- **`unknown`:** the DNS server is starting.
+
+`timer` is the seconds left before a timed change ends, or `None`.
+
+## Blocking or allowing a domain
+
+To block a domain that a list misses, or allow one that a list blocks, add a rule:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.domains.add("deny", "exact", "ads.example.com", comment="Banner ads")
+    api.domains.add("deny", "regex", r"(\.|^)tracker\.example$")
+
+    for rule in api.domains.list().domains:
+        print(rule.type, rule.kind, rule.domain)
+```
+
+A rule's type is `allow` or `deny`, and its kind says what it matches:
+
+- **`exact`:** one domain, such as `ads.example.com`, but not its subdomains.
+- **`regex`:** every domain its regular expression finds. `(\.|^)example\.com$` matches `example.com` and all its subdomains.
+
+A rule takes effect right away, with no gravity update.
+
+### Adding several at once
+
+`api.domains.add()` also takes a list. The Pi-hole saves each domain it can, and `processed` says why it refused the others, such as for an invalid regex:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    result = api.domains.add("allow", "exact", ["cdn.example.com", "login.example.com"])
+    if result.processed:
+        for failure in result.processed.errors:
+            print(f"{failure.item}: {failure.error}")
+```
+
+### Changing or removing a rule
+
+To turn a deny rule into an allow rule, move it. To remove it, delete it by its domain, type and kind:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.domains.move(
+        "ads.example.com", from_type="deny", from_kind="exact", to_type="allow", to_kind="exact"
+    )
+    api.domains.delete("allow", "exact", "ads.example.com")
+```
+
+`api.domains.update()` changes a rule's comment, groups, or whether it's enabled. `api.domains.batch.delete()` deletes several rules in one call.
+
+> [!NOTE]
+> `update()` and `move()` replace a rule's settings, as Pi-hole does. A `comment` you leave out is removed, and `enabled` becomes `True`, so pass both again to keep them. Groups you leave out stay as they are.
+
+## Subscribing to a list
+
+To block the domains on a published blocklist, subscribe to it by URL, then update gravity:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.lists.add("block", "https://example.com/hosts.txt", comment="Example blocklist")
+
+    update = api.action.update_gravity()  # can take minutes
+    print("Gravity updated" if update.succeeded else update.output)
+```
+
+A gravity update downloads every enabled list again and rebuilds the Pi-hole's database of their domains. A new list takes effect only after one. Pi-hole also runs one by itself once a week, by default.
+
+An allowlist works the same way, added as `"allow"`.
+
+### Checking a list's downloads
+
+To see whether a list downloaded, read its `status`, with `number`, its count of domains:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for subscribed in api.lists.list("block").lists:
+        print(f"{subscribed.number:>9,} domains  status {subscribed.status}  {subscribed.address}")
+```
+
+| `status` | Meaning |
+|---|---|
+| `0` | Not downloaded yet. |
+| `1` | Downloaded. |
+| `2` | Unchanged since the last download. |
+| `3` | Unavailable at the last download: an older copy is in use. |
+| `4` | Unavailable, with no copy: its domains aren't in effect. |
+
+## Stricter rules for some devices
+
+To block more for some devices, such as a child's tablet, put them in a group of their own, and give the group its own rules:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    kids = api.groups.add("Kids", comment="Stricter rules").groups[0]
+
+    # Group 0 is Default: the tablet keeps the usual blocking too.
+    api.clients.add("192.168.1.50", comment="Tablet", groups=[0, kids.id])
+
+    api.domains.add("deny", "regex", r"(\.|^)videos\.example$", groups=[kids.id])
+```
+
+Every list, rule and client starts in the Default group, ID `0`. So without groups of your own, everything applies to everyone. A device that no client matches gets the Default group's lists and rules.
+
+A client names a device by one of these, tried in this order:
+
+1. An IP address, such as `192.168.1.50`, or a subnet, such as `192.168.1.0/24`.
+2. A MAC address, such as `12:34:56:78:9a:bc`.
+3. A hostname, such as `tablet.lan`.
+4. The Pi-hole's network interface, such as `:eth0`.
+
+`api.clients.suggestions()` lists the devices the Pi-hole has seen that aren't clients yet.
+
+> [!NOTE]
+> gravitywell refuses to delete the Default group, with an `ArgumentError`. Pi-hole would re-create it empty, so every list, rule and client in it would stop applying.
+
+## Finding out why a domain is blocked
+
+To see what decides a domain, call `api.insights.explain_domain()`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    why = api.insights.explain_domain("ads.example.com")
+    print(f"Blocking is {why.blocking}")
+    for rule in why.rules:
+        groups = ", ".join(why.groups[group] for group in rule.groups)
+        print(f"{rule.type} rule ({rule.kind}) {rule.domain}, for {groups}")
+    for match in why.lists:
+        print(f"On the {match.type}list {match.address}")
+    for query in why.recent_queries:
+        print(query.time, query.client.ip, query.status)
+```
+
+In one call, it returns:
+
+- Whether blocking is on.
+- The rules and list entries that match the domain, and their groups' names.
+- The domain's recent queries, with what the Pi-hole did with each.
+
+A query's `status` says what the Pi-hole did. [What each status means](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#what-each-status-means) lists them all.
+
+- **`GRAVITY`:** blocked by a blocklist.
+- **`DENYLIST` or `REGEX`:** blocked by an exact or a regex deny rule.
+- **`FORWARDED` or `CACHE`:** answered, from upstream or from the cache.
+
+For a device rather than a domain, `api.insights.explain_client()` returns the clients that match an IP address, their groups and its recent queries. To search the rules and lists without the rest, use `api.search.lists()`.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md
+
+# Settings
+
+`api.config` reads and changes the Pi-hole's settings. The settings that hold lists of entries, such as local DNS records, have methods of their own, since their entries are easy to get wrong by hand. `settings()` and `update()` cover the rest.
+
+With an application password, every change needs [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo), or the Pi-hole answers `403`. Reading works without it.
+
+## Naming a device on your network
+
+To make a name such as `nas.lan` reach a device, add a local DNS record. To give it a second name, add a CNAME record:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.config.add_dns_record("192.168.1.10", "nas.lan")  # nas.lan answers 192.168.1.10
+    api.config.add_cname_record("files.lan", "nas.lan")  # files.lan is an alias of nas.lan
+
+    for record in api.config.dns_records().records:
+        print(record.ip, " ".join(record.hostnames))
+    for alias in api.config.cname_records().records:
+        print(", ".join(alias.domains), "->", alias.target)
+```
+
+A CNAME record's target must be a name the Pi-hole knows itself, such as a local DNS record or a DHCP client's hostname. dnsmasq doesn't follow an alias to an upstream answer. `ttl=` sets the alias's time to live, in seconds.
+
+> [!NOTE]
+> `delete_dns_record()` and `delete_cname_record()` refuse, with an `ArgumentError`, to delete an entry that names other hostnames too. The web interface deletes such an entry whole.
+
+## Choosing upstream DNS servers
+
+The Pi-hole forwards each query it doesn't block or answer itself to its upstream servers. To use other servers, replace the list:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    print(api.config.upstreams().servers)
+
+    api.config.set_upstreams(["9.9.9.9", "149.112.112.112"])  # Quad9, replacing the list
+```
+
+`set_upstreams()` replaces every server, so to add one, pass the current ones too. A local resolver, such as unbound on port 5335, is `127.0.0.1#5335`.
+
+## Showing devices' names
+
+To see devices' names rather than their IP addresses, send the network's reverse lookups to the router that hands out its addresses. This is a reverse server, formerly called conditional forwarding:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    # The router at 192.168.1.1 names the devices of 192.168.1.0/24, in the domain `lan`.
+    api.config.add_reverse_server("192.168.1.0/24", "192.168.1.1", domain="lan")
+```
+
+`reverse_servers()` lists them, and `delete_reverse_server(network, server)` deletes one.
+
+## Giving a device a fixed address
+
+When the Pi-hole is the network's DHCP server, a static lease gives a device the same IP address every time:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.config.add_static_lease("12:34:56:78:9a:bc", "192.168.1.50", hostname="tablet")
+```
+
+The lease applies from the device's next renewal, while the Pi-hole's DHCP server is on. `static_leases()` lists them, `delete_static_lease(hwaddr)` deletes one, and [`api.dhcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#seeing-the-devices-on-your-network) shows the leases handed out.
+
+## Changing other settings
+
+To read or change any other setting, such as how long the query database keeps queries, use `settings()` and `update()`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    [setting] = api.config.settings("database.maxDBdays").settings
+    print(setting.value, setting.default, setting.description)
+
+    # All or none: an invalid value changes nothing, and raises with Pi-hole's reason.
+    api.config.update({"database.maxDBdays": 30, "dns.dnssec": True})
+```
+
+- **`settings(key)`** reads a topic, such as `dns`, or one setting, such as `database.maxDBdays`. Each comes with its default, its allowed values, and Pi-hole's description.
+- **`update(changes)`** changes several settings by dotted key, all or none. The Pi-hole rejects an invalid value with a `400` that names it.
+
+They cover the settings that are safe to hand to a script or an AI model:
+
+- **Topics:** `dns`, `dhcp`, `ntp`, `resolver`, `database`, `debug`.
+- **Single settings:** `misc.privacylevel`, and three under `webserver.api`.
+  - Settings: `excludeClients`, `excludeDomains`, `maxHistory`.
+
+`update()` also refuses `dns.port` and `dns.interface`, which could stop devices reaching the Pi-hole, and the lists that have methods of their own. It raises `ArgumentError` for any other key, before sending anything.
+
+The web server, the passwords and file paths are out of reach on purpose, since a change there could lock you out. Change them in the web interface.
+
+> [!WARNING]
+> Turning on the Pi-hole's DHCP server, `dhcp.active`, while the router serves DHCP too gives devices conflicting addresses. Turn the router's off first.
+
+### Changing a setting without the checks
+
+Code that knows what it's changing, such as [`replicate()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary), can call `update_unchecked(changes)`. It sends the same change without gravitywell's checks, so it takes any setting.
+
+It isn't an AI tool, so a model never gets it.
+
+> [!NOTE]
+> The Pi-hole skips an unknown setting silently, which `update()` would have refused.
+
+## Changes that restart FTL
+
+Some changes restart FTL, the Pi-hole's DNS server and API, to apply them. DNS and the API then pause for a second or two:
+
+| Method | Restarts FTL |
+|---|---|
+| `add_dns_record()`, `delete_dns_record()` | No |
+| `add_cname_record()`, `delete_cname_record()` | Yes |
+| `set_upstreams()` | Yes |
+| `add_reverse_server()`, `delete_reverse_server()` | Yes |
+| `add_static_lease()`, `delete_static_lease()` | Yes |
+| `update()`, `update_unchecked()` | Once, if a setting it changes has `restarts_ftl` |
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md
+
+# Statistics and the query log
+
+A Pi-hole keeps the last 24 hours of queries in memory, which `api.stats`, `api.history` and `api.queries` read. It also keeps every query in its query database, 91 days of them by default:
+
+- **`api.stats.database` and `api.history.database`** read the database over a [time range](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#looking-further-back).
+- **`api.queries.log(disk=True)`** reads the database's query log.
+
+## Seeing what was blocked today
+
+To see how much the Pi-hole blocked, and for whom, read its summary and top lists:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    summary = api.stats.summary()
+    print(f"{summary.queries.total:,} queries, {summary.queries.percent_blocked:.1f}% blocked")
+    print(f"{summary.gravity.domains_being_blocked:,} domains on the blocklists")
+
+    for client in api.stats.top_clients(count=5).clients:
+        print(f"{client.count:>6}  {client.name or client.ip}")
+```
+
+| Method | What it counts |
+|---|---|
+| `api.stats.summary()` | Queries, by result, record type and reply. Clients, and the blocklists' domains. |
+| `api.stats.top_domains(blocked=False, count=10)` | The most queried domains. With `blocked=True`, the most blocked. |
+| `api.stats.top_clients(blocked=False, count=10)` | The clients that sent the most queries. |
+| `api.stats.upstreams()` | Where queries went: blocked, cached, or each upstream server. |
+| `api.stats.query_types()` | Queries by record type, such as `A` or `HTTPS`. |
+| `api.stats.recent_blocked(count=1)` | The most recently blocked domains, newest first. |
+
+> [!NOTE]
+> The Pi-hole's privacy level, `misc.privacylevel`, can hide domains or clients. The top lists are then empty, and their totals `None`. The domains and clients its settings exclude are left out too.
+
+## Combining two Pi-holes' statistics
+
+A network with two Pi-holes splits its queries between them, so each Pi-hole counts only its share. To see the whole network's last 24 hours, combine them with `combine_stats()`:
+
+```python
+from contextlib import ExitStack
+
+from gravitywell import PiHole, PiHoleAuth, combine_stats
+from gravitywell.config import load_config
+
+with ExitStack() as stack:
+    apis = [
+        stack.enter_context(PiHole(saved.url, auth=PiHoleAuth(saved.password), verify=saved.verify))
+        for saved in load_config()
+    ]
+    stats = combine_stats(*apis)
+
+print(f"{stats.queries.total:,} queries, {stats.queries.percent_blocked:.1f}% blocked")
+print(f"{stats.active_clients} devices, blocking {'on' if stats.blocking else 'off somewhere'}")
+for pihole in stats.piholes:
+    hours = pihole.ftl_uptime_ms / 3_600_000
+    print(f"{pihole.host}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
+for failure in stats.failed:
+    print(f"{failure.host}: {failure.error}")
+```
+
+For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
+
+Each figure is combined the way it can be:
+
+- **`queries`:** added up. `percent_blocked` comes from the sums: 50% of 100 queries and 0% of 300 make 12.5%.
+- **`active_clients`:** each device counted once, by IP address, though most use both Pi-holes.
+- **`history`:** the 10-minute slots of the [activity](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#seeing-activity-over-time), added up slot by slot.
+- **`blocking`:** `True` only if every Pi-hole that answered is blocking.
+- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `summary` and `ftl_uptime_ms`.
+- **`failed`:** each Pi-hole that didn't answer, with its `error`. If none answered, `combine_stats()` raises the first one's error.
+
+Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
+
+> [!NOTE]
+> After a restart, such as after `replicate()`, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
+
+## Seeing activity over time
+
+To graph the queries over the last 24 hours, as the web interface does, read them in 10-minute slots:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for slot in api.history.activity().history[-6:]:  # the last hour
+        print(f"{slot.timestamp:%H:%M}  {slot.total:>5} queries, {slot.blocked:>4} blocked")
+```
+
+`api.history.clients()` counts each client's queries in the same slots. It names the busiest clients, and counts the rest under `others`.
+
+## Looking further back
+
+To read more than the last 24 hours, call a `database` method with a `TimeRange`:
+
+```python
+import os
+from datetime import UTC, datetime, timedelta
+
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.models import TimeRange
+
+last_week = TimeRange(start=datetime.now(UTC) - timedelta(days=7))  # `until` is now by default
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    summary = api.stats.database.summary(last_week)
+    print(f"{summary.sum_queries:,} queries last week, {summary.percent_blocked:.1f}% blocked")
+
+    for domain in api.stats.database.top_domains(last_week, blocked=True).domains:
+        print(f"{domain.count:>6}  {domain.domain}")
+```
+
+`until` is now by default. Both times need a timezone, such as `datetime.now(UTC)`. A time without one raises `pydantic.ValidationError`.
+
+The `database` methods mirror the in-memory ones:
+
+- **`api.stats.database`:** `summary()`, `top_domains()`, `top_clients()`, `upstreams()`, `query_types()`.
+- **`api.history.database`:** `activity()`, `clients()`.
+
+> [!NOTE]
+> The database gets each query within about a minute, so the last minute may be missing.
+
+## Searching the query log
+
+To see a device's or a domain's queries, and what the Pi-hole did with each, filter the query log:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    # What did the tablet ask for that a blocklist blocked?
+    page = api.queries.log(client_ip="192.168.1.50", upstream="blocklist")
+    for query in page.queries:
+        print(query.time, query.domain, query.status)
+```
+
+The filters combine, and `api.queries.suggestions()` lists the values each takes:
+
+- **`domain`, `client_ip`, `client_name`, `upstream`:** an exact match, or `*` as a wildcard, such as `*.doubleclick.net`.
+- **`upstream`:** also `blocklist` for every blocked query, `cache`, or `permitted`.
+- **`status`, `reply`, `dnssec`, `query_type`:** the Pi-hole's values, such as `status="GRAVITY"`.
+- **`time_range=`:** a `TimeRange`, with `disk=True` to read the database.
+
+### Reading the next page
+
+The log returns `count` queries at a time, 100 by default and at most 10,000. For the next page, pass `start` and the first page's `cursor`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    first = api.queries.log(upstream="blocklist", count=50)
+    if first.records_filtered > 50:
+        second = api.queries.log(upstream="blocklist", count=50, start=50, cursor=first.cursor)
+```
+
+`records_filtered` says how many queries match. The `cursor` keeps newer queries from shifting later pages.
+
+### What each status means
+
+A query's `status` says what the Pi-hole did with it:
+
+| `status` | What the Pi-hole did |
+|---|---|
+| `GRAVITY` | Blocked: on a blocklist. |
+| `DENYLIST`, `REGEX` | Blocked: an exact or regex deny rule. |
+| `GRAVITY_CNAME`, `DENYLIST_CNAME`, `REGEX_CNAME` | Blocked: an alias in the reply was blocked. |
+| `EXTERNAL_BLOCKED_IP`, `EXTERNAL_BLOCKED_NULL`, `EXTERNAL_BLOCKED_NXRA`, `EXTERNAL_BLOCKED_EDE15` | Blocked by the upstream server. |
+| `FORWARDED` | Answered by an upstream server. |
+| `CACHE`, `CACHE_STALE` | Answered from the cache. |
+| `SPECIAL_DOMAIN` | Answered by the Pi-hole itself, as a special domain. |
+| `DBBUSY` | Blocked: the gravity database was busy. |
+| `RETRIED`, `RETRIED_DNSSEC`, `IN_PROGRESS`, `UNKNOWN` | Retried, still in progress, or not known. |
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md
+
+# Health and maintenance
+
+## Checking the Pi-hole's health
+
+To find out what's wrong with a Pi-hole, in plain words, call `api.insights.check_health()`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    report = api.insights.check_health()
+    for finding in report.findings:  # in plain words, the most urgent first
+        print(f"- {finding}")
+    if not report.findings:
+        print("Nothing to fix.")
+```
+
+It lists the most urgent findings first. It checks:
+
+- **DNS and blocking:** DNS that isn't running, blocking that's off, and blocklists with no domains.
+- **Lists:** lists that failed to download, or haven't downloaded yet.
+- **The Pi-hole's own diagnosis:** the problems on its diagnosis page.
+- **The machine:** a hot CPU, RAM 90% used, or a load at or above its cores.
+- **Updates:** new releases of Pi-hole's core, web interface or FTL.
+
+The report also holds the details behind each finding, such as `messages`, `updates` and `problem_lists`.
+
+### Taking a quick look
+
+For the Pi-hole's state at a glance, as the PADD dashboard shows it, read `api.padd.summary()`:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    padd = api.padd.summary()
+    print(f"Blocking {padd.blocking}, {padd.queries.percent_blocked:.1f}% of queries blocked")
+    print(f"Top blocked: {padd.top_blocked}, CPU at {padd.sensors.cpu_temp}")
+```
+
+It holds the blocking status, the last 24 hours' queries, the top domains and client, and the machine's load, memory and temperature. `full=True` adds the network interfaces and the versions.
+
+## Reading the Pi-hole's details
+
+Each of these returns one part of what the Pi-hole knows about itself:
+
+| Method | What it returns |
+|---|---|
+| `api.info.version()` | The installed versions of core, web and FTL, and the newest of each, as `remote`. |
+| `api.info.messages()`, `message_count()` | The problems on the Pi-hole's diagnosis page. `delete_messages(ids)` clears them. |
+| `api.info.system()` | The machine's uptime, memory, processes and CPU use. |
+| `api.info.host()` | Its operating system and hardware model. |
+| `api.info.sensors()` | Its hardware sensors and CPU temperature. |
+| `api.info.ftl()` | FTL's privacy level and resource use. |
+| `api.info.database()` | The query database's size, and how many queries it holds. |
+| `api.info.metrics()` | FTL's DNS cache, reply and DHCP counters. |
+
+## Following a log
+
+To read the Pi-hole's logs, or follow one as it's written, pass the `next_id` of the last call:
+
+```python
+import os
+import time
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    log = api.logs.ftl(lines=20)  # the newest 20 lines
+    while True:
+        for line in log.log:
+            print(line.timestamp, line.prio or "", line.message)
+        time.sleep(5)
+        next_id = log.next_id
+        log = api.logs.ftl(next_id=next_id)  # only the lines written since
+        if log.next_id < next_id:  # FTL restarted, and its log started over
+            log = api.logs.ftl()
+```
+
+- **`api.logs.dnsmasq()`, `ftl()`, `webserver()`:** the DNS resolver's, FTL's and the web server's logs. The Pi-hole keeps the last 512 lines of each.
+- **`lines=`:** only the newest few lines.
+- **`next_id=`:** only the lines written since the call that returned it.
+
+> [!NOTE]
+> With `debug.api` on, FTL logs each request's session ID. gravitywell replaces each with `<redacted>`, so a log never hands a session to a script or a model.
+
+## Running maintenance actions
+
+Each action under `api.action` changes something at once, so its AI tool is marked destructive:
+
+| Method | What it does |
+|---|---|
+| `api.action.update_gravity()` | Downloads every enabled list again, and rebuilds the database of their domains. It waits up to 10 minutes, and returns the output and whether it `succeeded`. |
+| `api.action.restart_dns()` | Restarts FTL: DNS and the API pause for a few seconds. Sessions survive it. |
+| `api.action.flush_logs()` | Deletes the last 24 hours of queries, from memory and the database, and the DNS resolver's log. |
+| `api.action.flush_network()` | Forgets every device in the Pi-hole's network table. |
+
+## Seeing the devices on your network
+
+To see which devices use the Pi-hole, with their makers and addresses, list its network table:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for device in api.network.devices(max_devices=20).devices:
+        addresses = ", ".join(address.ip for address in device.ips)
+        print(f"{device.mac_vendor:<20} {device.num_queries:>6} queries  {addresses}")
+```
+
+The most recently active come first. `api.network.delete_device(device_id)` removes one.
+
+| Method | What it returns |
+|---|---|
+| `api.network.gateway()`, `interfaces()`, `routes()` | The Pi-hole machine's gateways, interfaces and routes. |
+| `api.dhcp.leases()` | The addresses the Pi-hole's DHCP server has leased. `delete_lease(ip)` ends one. |
+
+To give a device the same address every time, add a [static lease](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#giving-a-device-a-fixed-address).
+
+## Ending sessions apps left open
+
+A Pi-hole allows only a few sessions. To free the ones apps left open, list them and delete the idle ones:
+
+```python
+import os
+from datetime import UTC, datetime, timedelta
+
+from gravitywell import PiHole, PiHoleAuth
+
+idle_since = datetime.now(UTC) - timedelta(hours=1)
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for session in api.sessions.list().sessions:
+        if session.app and not session.current_session and session.last_active < idle_since:
+            api.sessions.delete(session.id)  # an app's session, idle for an hour
+```
+
+Each session has its number, when it logged in and was last active, its address and user agent. `current_session` marks this client's.
+
+The list never holds session IDs, so it's safe to show. Both methods need [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) with an application password.
+
+## Backing up a Pi-hole
+
+To back up a Pi-hole, write its Teleporter archive to a file as it arrives:
+
+```python
+import os
+from pathlib import Path
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    # The archive holds password hashes: keep it as safe as a password.
+    with Path("pihole-backup.zip").open("wb") as file:
+        for chunk in api.teleporter.export():
+            file.write(chunk)
+```
+
+The zip archive holds the Pi-hole's settings, groups, lists, rules and clients, its DHCP leases, and its network table.
+
+> [!WARNING]
+> A backup holds the password hashes and the two-factor secret. Keep it as safe as a password.
+
+### Restoring a backup
+
+To restore an archive, pass its bytes to `api.teleporter.restore()`. `RestoreParts` chooses what to restore, everything by default:
+
+```python
+import os
+from pathlib import Path
+
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.models import GravityTables, RestoreParts
+
+# Restore the rules, lists and groups, but keep this Pi-hole's settings, leases and clients.
+tables = GravityTables(client=False, client_by_group=False)
+parts = RestoreParts(config=False, dhcp_leases=False, gravity=tables)
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    restored = api.teleporter.restore(Path("pihole-backup.zip").read_bytes(), parts)
+    print("\n".join(restored.files))
+```
+
+A restore overwrites what's there, and restarts FTL. It also takes Pi-hole v5's `.tar.gz` backups.
+
+Both need [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) with an application password. Neither is an AI tool, so they're out of a model's reach.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md
+
+# Async clients
+
+For async code, such as a web service or a bot, use `AsyncPiHole`. It has the same areas and methods as `PiHole`, as `async def` methods, and takes the same arguments:
+
+```python
+import asyncio
+import os
+
+from gravitywell import AsyncPiHole, PiHoleAuth
+
+async def main() -> None:
+    auth = PiHoleAuth(os.environ["PIHOLE_PASSWORD"])
+    async with AsyncPiHole("http://pi.hole", auth=auth) as api:
+        summary, top = await asyncio.gather(
+            api.stats.summary(),
+            api.stats.top_domains(blocked=True, count=5),
+        )
+        print(f"{summary.queries.percent_blocked:.1f}% of queries blocked")
+        for domain in top.domains:
+            print(f"{domain.count:>6}  {domain.domain}")
+
+asyncio.run(main())
+```
+
+gravitywell runs on asyncio.
+
+## Closing an async client
+
+Leave the `async with` block, or call `await api.aclose()`, to log out. An app that runs all day creates one client at startup and closes it at shutdown, as [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app) shows.
+
+## Sending requests at once
+
+To send several requests at once, use `asyncio.gather()` or a task group:
+
+```python
+import asyncio
+import os
+
+from gravitywell import AsyncPiHole, PiHoleAuth
+
+async def main() -> None:
+    async with AsyncPiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+        # Three requests at once. They share one login: the first logs in, the others wait for it.
+        blocking, summary, health = await asyncio.gather(
+            api.dns.blocking(),
+            api.stats.summary(),
+            api.insights.check_health(),
+        )
+        print(blocking.blocking, summary.queries.total, health.findings)
+
+asyncio.run(main())
+```
+
+They share one login: the first request logs in, and the others wait for it.
+
+## Downloading a backup
+
+A Teleporter backup arrives as a stream of bytes. `await` the method to start the download, then iterate over its chunks with `async for`:
+
+```python
+import asyncio
+import os
+from pathlib import Path
+
+from gravitywell import AsyncPiHole, PiHoleAuth
+
+async def main() -> None:
+    async with AsyncPiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+        with Path("pihole-backup.zip").open("wb") as file:
+            async for chunk in await api.teleporter.export():
+                file.write(chunk)
+
+asyncio.run(main())
+```
+
+> [!NOTE]
+> Give each client its own `PiHoleAuth`, sync or async: an auth holds one client's session.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md
+
+# Errors
+
+gravitywell raises the errors of the libraries it's built on:
+
+| Error | Raised for |
+|---|---|
+| `clientx.StatusError` | A `4xx` or `5xx` answer from the Pi-hole, a failed login included. |
+| `httpx2.RequestError` | A Pi-hole that can't be reached, such as a refused connection or a timeout. |
+| `clientx.ArgumentError` | A call gravitywell refused before sending anything. |
+| `pydantic.ValidationError` | An invalid argument model, or an answer that doesn't fit its model. |
+| `clientx.tools.ToolError` | An AI tool's `call()` that failed. See [Calling tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#calling-tools). |
+
+- **`StatusError` is an `httpx2.HTTPStatusError`,** so `except httpx2.HTTPStatusError` catches it too.
+- **`ArgumentError` is a `ValueError`,** and its message says why.
+- **An untrusted certificate is a `RequestError`:** `httpx2.ConnectError`.
+- **A `ValidationError` from an answer** can mean a Pi-hole release changed it.
+
+## Handling the Pi-hole's errors
+
+To tell a refused change from a Pi-hole you can't reach, catch each:
+
+```python
+import os
+
+import httpx2
+from clientx import ArgumentError, StatusError
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.models import ErrorResponse
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    try:
+        api.config.add_dns_record("192.168.1.10", "nas.lan")
+    except StatusError as error:
+        if error.response.status_code == 403:
+            print("Turn on webserver.api.app_sudo to change settings with an application password.")
+        elif isinstance(error.body, ErrorResponse):
+            # Pi-hole's reason, such as a record that exists already.
+            print(error.body.error.message)
+    except httpx2.RequestError as error:
+        print(f"Couldn't reach the Pi-hole: {error}")
+
+    try:
+        api.groups.delete("Default")
+    except ArgumentError as error:
+        print(error)  # gravitywell refused, and deleted nothing
+```
+
+The Pi-hole explains each error in its answer, which `error.body` holds:
+
+- **Most errors:** an `ErrorResponse`, from `gravitywell.models`, with the Pi-hole's `key`, `message` and `hint`.
+- **A failed login:** a `SessionResponse`. For a wrong password, its `session.message` is `password incorrect`.
+- **An answer that's neither,** such as a proxy's error page: `None`.
+
+### What each status usually means
+
+| Status | Usually means |
+|---|---|
+| `400 Bad Request` | An invalid value, or an entry that exists already. The message names it. |
+| `401 Unauthorized` | A wrong password, at the login. |
+| `403 Forbidden` | A method that needs [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) with an application password. |
+| `404 Not Found` | No such item, such as a group that doesn't exist. |
+| `429 Too Many Requests` | Every session is in use, at the login. |
+
+A client handles a `401` after its login itself: it logs in again once, and resends the request.
+
+For a `429`, end the sessions apps left open, with [`api.sessions`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#ending-sessions-apps-left-open) or the web interface, or wait for them to expire.
+
+## Arguments gravitywell refuses
+
+Some calls would do harm the Pi-hole doesn't guard against, or fail without a word. gravitywell checks them first, and raises `ArgumentError`, with the argument's name in `error.parameter`:
+
+- **An argument that doesn't fit its type,** such as a rule type other than `allow` or `deny`. The check is lenient, so `"10"` for a count is fine.
+- **Deleting the Default group,** whatever its name.
+- **A setting `api.config` doesn't cover,** or one it refuses to change. A key the Pi-hole doesn't have counts too, since the Pi-hole would skip it silently. See [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings).
+- **Deleting an entry that doesn't exist,** or a record that names other hostnames too.
+  - Entries: local DNS and CNAME records, reverse servers, static leases.
+- **A space, comma or `#` in a local DNS or CNAME record,** which would change the entry the Pi-hole stores.
+- **An empty list of upstream servers,** which would leave the Pi-hole resolving only its local records.
+- **An `explain_client()` address that isn't an IP address.**
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md
+
+# Testing
+
+To test code that uses gravitywell without a Pi-hole, give the client an `httpx2.MockTransport`. Its handler answers each request in the Pi-hole's place:
+
+```python
+import httpx2
+from gravitywell import PiHole, PiHoleAuth
+
+def is_blocking(api: PiHole) -> bool:
+    """The code under test."""
+    return api.dns.blocking().blocking == "enabled"
+
+def test_is_blocking() -> None:
+    sent: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        # PiHoleAuth logs in here before the first request, and logs out when the client closes.
+        if request.url.path == "/api/auth":
+            return httpx2.Response(200, json={"session": {"sid": "test-session"}, "took": 0.001})
+        sent.append(request)
+        return httpx2.Response(200, json={"blocking": "enabled", "timer": None, "took": 0.001})
+
+    transport = httpx2.MockTransport(handler)
+    with PiHole("http://pi.hole", auth=PiHoleAuth("test"), transport=transport) as api:
+        assert is_blocking(api)
+
+    [request] = sent
+    assert request.method == "GET"
+    assert request.url.path == "/api/dns/blocking"
+    assert request.headers["X-FTL-SID"] == "test-session"
+```
+
+Nothing reaches the network, and the test can check each request the client sent.
+
+ClientX's [testing guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md) has more on mock transports.
+
+## Answering the login
+
+`PiHoleAuth` logs in at `/api/auth` before the first request, and logs out there when the client closes. Answer both with a session:
+
+```json
+{"session": {"sid": "test-session"}, "took": 0.001}
+```
+
+The client then sends `test-session` in the `X-FTL-SID` header of every other request.
+
+## Answering with the Pi-hole's body
+
+Each method decodes its answer into a model from `gravitywell.models`. A model reads only the fields it uses, so a test body needs only those, and `took`. The model's fields, in your editor or the [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md), say which they are.
+
+## Checking what was sent
+
+Read the request the handler recorded:
+
+- **The method and path:** `request.method`, `request.url.path`.
+- **The query string:** `request.url.params`.
+- **The JSON body:** `json.loads(request.content)`.
+
+## Testing a failure
+
+To test how your code handles a refused call, answer with an error status:
+
+```python
+import httpx2
+import pytest
+from gravitywell import PiHole, PiHoleAuth
+
+FORBIDDEN = {"error": {"key": "forbidden", "message": "Forbidden", "hint": None}, "took": 0.001}
+
+def test_a_refused_change_raises() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/auth":
+            return httpx2.Response(200, json={"session": {"sid": "test-session"}, "took": 0.001})
+        return httpx2.Response(403, json=FORBIDDEN)
+
+    transport = httpx2.MockTransport(handler)
+    with PiHole("http://pi.hole", auth=PiHoleAuth("test"), transport=transport) as api:
+        with pytest.raises(httpx2.HTTPStatusError):
+            api.config.set_upstreams(["9.9.9.9"])
+```
+
+The call raises `httpx2.HTTPStatusError`. To make the first call fail as a wrong password does, answer the login with `401`.
+
+`AsyncPiHole` takes a `MockTransport` too, with the same handler.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md
+
+# AI tools
+
+Each of gravitywell's methods is also a tool a model can call, through [ClientX](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md). Each comes with a description written for a model, JSON Schemas, safety hints, and errors a model can act on.
+
+[`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) serves these tools to Claude and other MCP clients. This page is for using them in an agent of your own.
+
+## Listing the tools
+
+To get a client's tools, pass it to `list_tools()`:
+
+```python
+import os
+
+from clientx.tools import list_tools
+from gravitywell import PiHole, PiHoleAuth
+
+# Creating a client doesn't connect: the tools log in on their first call.
+api = PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
+
+tools = [tool for tool in list_tools(api) if tool.read_only]
+for tool in tools:
+    print(f"{tool.name}: {tool.description.splitlines()[0]}")
+# insights_explain_domain: Explain what the Pi-hole does with a domain, and why, in one call.
+# insights_explain_client: Explain who a client is, which groups it's in, and what it asked for.
+# insights_check_health: Check the Pi-hole's health in one call, and list what's wrong.
+# ...
+```
+
+The tools log in on their first call. Each `Tool` has:
+
+| Attribute | What it holds |
+|---|---|
+| `name` | The area and method, such as `stats_summary`. |
+| `description` | What it does, when to use it, and what to expect. |
+| `input_schema`, `output_schema` | JSON Schemas of the arguments and the result, each field described. |
+| `read_only`, `destructive`, `idempotent` | What a call changes: see [Safety hints](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#safety-hints). |
+| `tags` | The tool's area, such as `("stats",)`. |
+| `call(arguments)`, `acall(arguments)` | Calls the tool, sync or async. |
+
+The [insights tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#insights-tools) come first.
+
+## Safety hints
+
+Each tool says how much it can change, in [MCP's terms](https://modelcontextprotocol.io/specification/2025-06-18/server/tools):
+
+- **Read-only (`read_only`):** every tool that only reads, such as `stats_summary`.
+- **Write (no hint):** the tools that only add, and delete or overwrite nothing.
+  - Tools: `domains_add`, `lists_add`, `groups_add`, `clients_add`, and the `config_add_` tools.
+- **Destructive (`destructive`):** everything else, such as `dns_set_blocking`, `config_update` and every action.
+
+A restart, a flush or an overwrite counts as destructive, though it deletes no data. MCP calls a tool non-destructive only when it purely adds.
+
+`idempotent` marks the tools that change nothing more when called again with the same arguments, such as `dns_set_blocking`.
+
+### Choosing tools for a model
+
+To hand a model only what it needs, choose tools by hint and by area:
+
+```python
+import os
+
+from clientx.tools import list_tools
+from gravitywell import PiHole, PiHoleAuth
+
+api = PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
+
+areas = {"insights", "stats", "queries"}
+tools = [tool for tool in list_tools(api) if tool.read_only and tool.tags[0] in areas]
+```
+
+## Insights tools
+
+Some questions take several endpoints, and knowing how Pi-hole decides. The insights tools answer them in one call:
+
+| Tool | What it answers |
+|---|---|
+| `insights_explain_domain(domain, recent=10)` | Why the Pi-hole blocks or allows a domain. See [Finding out why a domain is blocked](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#finding-out-why-a-domain-is-blocked). |
+| `insights_explain_client(address, recent=10)` | Who a device is, and which rules apply to it. |
+| `insights_check_health()` | What's wrong with the Pi-hole, the most urgent first. See [Checking the Pi-hole's health](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#checking-the-pi-holes-health). |
+
+A model would otherwise make four or five calls for each, and need to know the order Pi-hole matches rules in. In Python, call them as `api.insights.explain_domain()`.
+
+## Calling tools
+
+To run the tool a model chose, call it with the model's arguments. Here with Anthropic's Messages API:
+
+```python
+import json
+import os
+from typing import Any
+
+from clientx.tools import ToolError, list_tools
+from gravitywell import PiHole, PiHoleAuth
+
+api = PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
+tools = {tool.name: tool for tool in list_tools(api) if tool.read_only or "dns" in tool.tags}
+
+# Anthropic's Messages API takes these as `tools=`.
+# Other providers take the same three fields, wrapped their own way.
+definitions = [
+    {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
+    for tool in tools.values()
+]
+
+def run_tool(name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
+    """Run the tool a model asked for: its result as JSON, and whether it failed."""
+    try:
+        return json.dumps(tools[name].call(arguments)), False
+    except ToolError as error:
+        return str(error), True  # what went wrong, for the model: never the session or the password
+
+print(run_tool("dns_blocking", {}))
+```
+
+`call()` checks the arguments, sends the request, and returns JSON-ready data. A failure raises `ToolError`, whose message is for the model:
+
+- **A wrong argument:** each one, and why.
+- **A refused call:** gravitywell's reason.
+- **The Pi-hole's error:** its message, with the method and path.
+
+It never holds the Pi-hole's address, the session or the password.
+
+Other providers take the same three fields, wrapped their own way. OpenAI's Responses API takes `parameters` for the schema, with `"type": "function"`. ClientX's [AI tools guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) covers other formats.
+
+## What stays out of a model's reach
+
+gravitywell keeps the riskiest parts of the Pi-hole's API away from models, whatever tools you hand them:
+
+- **Credentials.** No tool returns a session ID: gravitywell doesn't wrap the endpoints that do, and logs show `<redacted>`.
+- **Backups.** A backup holds the password hashes, and a restore overwrites everything, so they're Python methods, not tools.
+- **Settings that could lock you out,** such as the web server's and the passwords. See [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings).
+- **The Default group.** gravitywell refuses to delete it, since Pi-hole would re-create it empty.
+
+`app_sudo` is a second guard. With an application password and `app_sudo` off, a model can't change settings or sessions, even with those tools.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md
+
+# MCP server
+
+`gravitywell mcp` serves gravitywell's [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md) over the [Model Context Protocol](https://modelcontextprotocol.io). Claude Code, Claude Desktop and other MCP clients can then check on and manage a Pi-hole. Ask "why is this site blocked?" or "is my Pi-hole healthy?", and the model calls the tools that answer it.
+
+It serves read-only tools unless you allow more. It runs on your own machine, launched by the app, or [on a server in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#running-it-on-a-server-in-docker).
+
+## Installing it
+
+The server is in the `mcp` extra:
+
+```bash
+pip install "gravitywell[mcp]"
+```
+
+[uv](https://docs.astral.sh/uv/) runs it without installing it first, as the examples below do:
+
+```bash
+uvx --from "gravitywell[mcp]" gravitywell mcp
+```
+
+## Serving a saved Pi-hole
+
+To give the server your Pi-hole, save it once with `gravitywell setup`. It needs no extra:
+
+```bash
+uvx gravitywell setup
+```
+
+It asks for the URL and an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. `gravitywell mcp` then serves the saved primary.
+
+To serve the secondary on its own, run `gravitywell mcp --pihole secondary`. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-them-elsewhere).
+
+The password is never an option, since it would show in process listings. The server reads only the saved files, so one Pi-hole's password never goes to another's URL.
+
+## Serving two Pi-holes
+
+With a secondary saved, the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+
+With `--access destructive`, it also adds `replicate_to_secondary`, which [copies](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
+
+`gravitywell replicate` does the same without a model, such as from cron.
+
+## Serving the Pi-hole the environment names
+
+To serve a Pi-hole from environment variables, such as in a container or from a secret manager, put `--env` before the subcommand:
+
+```bash
+gravitywell --env mcp
+```
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
+| `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
+| `PIHOLE_KEY_PIN` | The [pin of its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key), to trust its own HTTPS certificate. |
+| `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https). |
+
+Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both. A server started this way serves one Pi-hole, without `replicate_to_secondary`.
+
+### From a `.env` file
+
+To read the variables from a file, use `--env-file`:
+
+```bash
+gravitywell --env-file pihole.env mcp
+```
+
+Variables already set win over the file's. The file's values are read as written, so a `$` in a password stays intact.
+
+## Adding it to Claude Code
+
+To use it in every project, add it with `claude mcp add`:
+
+```bash
+claude mcp add --scope user pihole -- \
+  uvx --from "gravitywell[mcp]" gravitywell mcp
+```
+
+To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+
+## Adding it to Claude Desktop
+
+To use it in Claude Desktop, or in a project's `.mcp.json` in Claude Code, add it to `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "pihole": {
+      "command": "uvx",
+      "args": ["--from", "gravitywell[mcp]", "gravitywell", "mcp"]
+    }
+  }
+}
+```
+
+Claude Desktop opens its configuration file from **Settings › Developer › Edit Config**.
+
+Other MCP clients run `gravitywell mcp` with the same arguments. It speaks MCP over stdio by default, or [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http).
+
+> [!NOTE]
+> The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.
+
+## Running it on a server in Docker
+
+To serve the tools to every computer on your network from one machine, such as a home server, use the repository's Docker setup:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+```
+
+It downloads the setup into a new `gravitywell` folder, saves your Pi-holes, asks for the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do), and starts it. It then prints the `claude mcp add` command that connects Claude Code to it.
+
+The server runs [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http) behind [Caddy](https://caddyserver.com), which asks for a bearer token. [Running gravitywell in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md) covers setting it up by hand, upgrades and security.
+
+## Choosing what the tools may do
+
+`--access` sets what the tools may do. Each level includes the ones before it:
+
+| `--access` | Tools served |
+|---|---|
+| `read`, the default | The read-only tools, which change nothing. |
+| `write` | Also the tools that only add, such as `domains_add`. |
+| `destructive` | Every tool, such as `domains_delete`, `dns_set_blocking` and `action_restart_dns`. |
+
+Start read-only, and allow more when you need it. Most MCP clients also ask you before they run a tool.
+
+With an application password, [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) is a second guard. With it off, no tool can change settings or sessions, or replicate.
+
+## Serving fewer tools
+
+To leave a model fewer tools to choose from, and less to read, name the areas to serve:
+
+```bash
+gravitywell mcp --areas insights,padd,stats,queries,info
+```
+
+Every area is served by default. These sets cover common uses:
+
+| Use | `--areas` | `--access` |
+|---|---|---|
+| Monitoring | `insights,padd,stats,queries,info` | `read` |
+| Blocking and allowing sites | `insights,search,domains,lists,dns` | `write` adds; `destructive` changes and removes |
+| Local DNS and DHCP | `insights,config,dhcp,network` | `write` adds; `destructive` changes and removes |
+| Syncing two Pi-holes | any set, and `replicate` | `destructive` |
+
+Keep `insights` in any set: the server's instructions point the model to it first. Sets combine, so add `logs` to monitoring when you're troubleshooting.
+
+### Every area
+
+| Area | Tools |
+|---|---|
+| `action` | Gravity updates, restarting FTL, flushing the query log or the network table. |
+| `clients` | The clients the Pi-hole recognizes, and their groups. |
+| `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
+| `dhcp` | The DHCP server's leases. |
+| `dns` | The blocking status, and switching it. |
+| `domains` | Allow and deny rules. |
+| `groups` | Groups of clients. |
+| `history` | Query counts over time. |
+| `info` | Versions, resources, sensors, FTL's state, diagnosis messages. |
+| `insights` | The tools that answer in one call, and `insights_combined_stats` with a secondary. |
+| `lists` | Blocklists and allowlists. |
+| `logs` | The DNS resolver's, FTL's and the web server's logs. |
+| `network` | The devices the Pi-hole has seen, and its machine's interfaces and routes. |
+| `padd` | The Pi-hole's state in one call, as PADD shows it. |
+| `queries` | The query log, and values to filter it by. |
+| `replicate` | `replicate_to_secondary`. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes). |
+| `search` | The rules and list entries that match a domain. |
+| `sessions` | The sessions logged in to the API. |
+| `stats` | Totals and top lists, over the last 24 hours or a time range. |
+
+The [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md) lists each area's tools.
+
+## Serving it over HTTP
+
+For an app that connects to a server rather than launching one, serve it over HTTP:
+
+```bash
+gravitywell mcp --http
+```
+
+It serves at `http://127.0.0.1:8000/mcp`. Give a host, a port or both, and it fills in the rest:
+
+| `--http …` | Serves at |
+|---|---|
+| (nothing) | `127.0.0.1:8000` |
+| `9000` or `:9000` | `127.0.0.1:9000` |
+| `localhost` | `localhost:8000` |
+| `0.0.0.0:9000` | every address, on port `9000` |
+| `[::1]` or `[::1]:9000` | IPv6 `::1`, on port `8000` or `9000` |
+
+An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
+
+> [!WARNING]
+> The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it. Keep it on `127.0.0.1`, or put it behind a proxy that checks a token, as the [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#running-it-on-a-server-in-docker) does.
+
+## Command options
+
+| Option | Default | What it does |
+|---|---|---|
+| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole) to serve. |
+| `--access read\|write\|destructive` | `read` | [What the tools may do](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). |
+| `--areas LIST` | every area | The [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools) to serve, comma-separated. |
+| `--http [HOST][:PORT]` | stdio | Serves [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http). |
+
+These options of `gravitywell` itself go before `mcp`, and choose the Pi-holes for every subcommand:
+
+| Option | What it does |
+|---|---|
+| `--config DIR` | Reads the saved Pi-holes from `DIR`. |
+| `--env` | Uses the Pi-hole [the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names) names. Not with `--config`. |
+| `--env-file FILE` | Like `--env`, reading the variables from a `.env` file. |
+
+`python -m gravitywell mcp` runs the same command.
+
+## What the model is told
+
+The server's instructions tell the model:
+
+- **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
+- **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
+- **That times are in UTC.**
+- **With a secondary:** to use `insights_combined_stats` for the network, and to make changes through the primary, then sync when asked.
+
+A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
+
+The server logs in on the first tool call, reuses the session, and logs out when it stops.
+
+## Building your own server
+
+To add tools of your own, or serve it your way, build the same server with `create_server()`:
+
+```python
+import os
+
+from gravitywell import AsyncPiHole, PiHoleAuth
+from gravitywell.mcp import Access, create_server
+
+api = AsyncPiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"]))
+server = create_server(api, areas=["insights", "stats", "queries", "dns"], access=Access.WRITE)
+
+@server.tool
+def household() -> str:
+    """Describe the household network: who uses which device."""
+    return "192.168.1.50 is the kids' tablet; 192.168.1.20 is the work laptop."
+
+if __name__ == "__main__":
+    server.run()  # stdio; the server logs out of the Pi-hole when it stops
+```
+
+It takes an `AsyncPiHole`, and the same choices as the command:
+
+- **`areas`:** the areas to serve.
+- **`access`:** an `Access`, or its value, such as `"write"`. `Access.READ` is the default.
+- **`secondary=`:** another `AsyncPiHole`, to add the two-Pi-hole tools.
+
+An unknown area or access level raises a `ValueError` that lists them. The server closes the clients, logging out, when it stops.
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md
+
+# Running gravitywell in Docker
+
+To manage a Pi-hole from every computer on your network, run
+[`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md)
+on one machine, as an HTTP server. MCP clients such as Claude Code then connect
+to it.
+
+You don't need the gravitywell repository. `install.sh` downloads the three
+files the stack needs, and the image installs gravitywell from PyPI.
+
+```
+MCP client ──HTTP + Bearer token──▶ caddy :8080 ──▶ gravitywell :8000 ──▶ Pi-hole(s)
+```
+
+gravitywell's HTTP transport has no authentication, so only caddy is published.
+It passes on requests with the right bearer token, and answers the rest `401`.
+
+You need Docker with Compose v2, on a Linux host or a Mac with Docker Desktop.
+It must reach your Pi-holes.
+
+## 1. Prepare each Pi-hole
+
+On the Pi-hole to manage, and on a secondary if you'll replicate onto one:
+
+1. Under **Settings → Web interface / API**, in Expert mode, generate an **app
+   password**.
+2. To let tools change settings or replicate, turn on
+   [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo):
+
+   ```sh
+   sudo pihole-FTL --config webserver.api.app_sudo true
+   ```
+
+   For a Pi-hole in Docker, set `FTLCONF_webserver_api_app_sudo=true` on its
+   container instead.
+
+## 2. Set up the stack
+
+On the host, `cd` to where you want the stack's folder, then:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+```
+
+It downloads the files into a new `gravitywell` folder, and then:
+
+- Sets `user:` in `compose.yaml` to you.
+- Creates the bearer token in `token.env`.
+- Builds the image, and runs `setup` to save your Pi-holes.
+- Asks what the AI tools may do. See [Choosing the access level](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md#choosing-the-access-level).
+- Starts the stack.
+
+To change the Pi-holes or the access later, run it again from the same place.
+It keeps the files and the token it finds. It's short, so read it first if you
+like.
+
+<details>
+<summary>Or by hand</summary>
+
+```sh
+mkdir -p gravitywell/config && cd gravitywell
+for f in Dockerfile compose.yaml Caddyfile; do
+  curl -fsSLO "https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/$f"
+done
+
+# The bearer token clients send.
+(umask 077; printf 'MCP_TOKEN=%s\n' "$(openssl rand -hex 32)" > token.env)
+
+# Run as you: `user:` must own the saved Pi-holes.
+sed -i.bak "s/1000:1000/$(id -u):$(id -g)/" compose.yaml
+
+docker compose build
+docker compose run --rm setup
+docker compose up -d
+```
+
+</details>
+
+`setup` asks for each Pi-hole's URL and app password, and logs in to check it.
+It saves them in `config/gravitywell/`, readable only by you.
+
+- **Use IP addresses:** `.local` names don't resolve inside containers.
+- **For an `https://` URL,** trust the Pi-hole's key when `setup` offers to. See
+  [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
+
+## 3. Connect
+
+In the `gravitywell` folder, with `<HOST>` the host's IP address, which
+`install.sh` prints:
+
+```sh
+claude mcp add --scope user --transport http pihole http://<HOST>:8080/mcp \
+  --header "Authorization: Bearer $(cut -d= -f2 token.env)"
+claude mcp get pihole        # Status: ✔ Connected
+```
+
+In a Claude Code session that was already open, run `/mcp` to reconnect. Other
+clients need a streamable-HTTP connection to `http://<HOST>:8080/mcp`, with the
+header `Authorization: Bearer <token>`.
+
+Use the IP address rather than the host's name, unless your DNS serves that
+name. The token is sent in the clear, and a DNS search domain can turn a bare
+name, such as `myhost`, into `myhost.example.com`, a server on the internet.
+
+To check that the token is enforced, run this from another machine. It prints
+`401`:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' http://<HOST>:8080/mcp
+```
+
+## Choosing the access level
+
+`install.sh` asks what the AI tools may do:
+
+- **`read`, the default:** only looks.
+- **`write`:** also adds.
+- **`destructive`:** also changes and deletes.
+
+Set up by hand, the server is read-only. To change the level, run the script
+again, or set `command:` in `compose.yaml`, then run `docker compose up -d`:
+
+```yaml
+command: ["--access", "write", "--areas", "dns,domains"]
+```
+
+[Choosing what the tools may do](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do)
+and [Serving fewer tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools)
+explain the options.
+
+> [!WARNING]
+> With a secondary saved and `--access destructive`, the server also offers
+> `replicate_to_secondary`. It **overwrites** the secondary's groups, lists,
+> rules, clients and DNS settings, and restarts its FTL.
+
+## Operations
+
+| Task | Command |
+|---|---|
+| Logs | `docker compose logs -f gravitywell` |
+| Change the Pi-holes or a password | `docker compose run --rm setup`, then `docker compose restart gravitywell` |
+| Upgrade gravitywell | `docker compose build --pull --no-cache gravitywell && docker compose up -d` |
+| Pin a version | add `--build-arg GRAVITYWELL_VERSION=X.Y.Z` to the build |
+| Check the version | `docker compose exec gravitywell pip show gravitywell clientx` |
+| Rotate the token | regenerate `token.env`, `docker compose up -d --force-recreate caddy`, update the client |
+
+An upgrade installs the latest release on PyPI. Right after a release, PyPI can
+still serve the one before for a few minutes, so pin the new version to be sure.
+gravitywell is pre-1.0, so an upgrade can change its tools.
+
+## Security
+
+- The token grants the server's access level, up to `destructive`. Keep
+  `token.env` and `config/` private, and out of any git repository.
+- caddy serves plain HTTP, so anyone watching the LAN can capture the token.
+  For HTTPS, give caddy a site address with `tls internal` and have the client
+  trust Caddy's root certificate (Claude Code: `NODE_EXTRA_CA_CERTS`).
+- The gravitywell container runs as a non-root user, with a read-only
+  filesystem, no capabilities, and its config mounted read-only.
+- MCP clients ask before each tool call: keep destructive tools off any
+  auto-allow list.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| gravitywell restarts in a loop | `docker compose logs gravitywell`. Usually no Pi-hole is saved yet, or `user:` doesn't own `config/gravitywell`. |
+| `setup` can't write `config/` | Docker created it as root. `sudo chown -R $(id -u):$(id -g) config`. |
+| `401` with the right token | After changing `token.env`, recreate caddy (see Operations). |
+| Pi-hole answers 401 or 403 | Wrong app password, 2FA on, or `app_sudo` off for a write. |
+| Login refused, too many sessions | Restart gravitywell, or delete stale sessions in Pi-hole's web UI. |
+| No `replicate_to_secondary` | Needs a saved secondary, `--access destructive`, and `replicate` in `--areas` if set. |
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md
+
+# API reference
+
+Every public name in gravitywell, and each method on a client: the Pi-hole endpoint it calls, what it returns, and how its AI tool is marked. Each method's docstring has the details, such as its arguments, limits and errors.
+
+| Name | What it is |
+|---|---|
+| [`PiHole`, `AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#clients) | The sync and async clients. |
+| [`PiHoleAuth`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#clients) | The login, for a client's `auth=`. |
+| [`replicate`, `areplicate`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#two-pi-holes) | Copy a primary's rules, lists and settings to a secondary. |
+| [`combine_stats`, `acombine_stats`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#two-pi-holes) | Combine several Pi-holes' statistics. |
+| [`PIHOLE_VERSIONS`, `__version__`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#versions) | The Pi-hole release gravitywell was modeled on, and gravitywell's own version. |
+| [`gravitywell.models`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#models) | The models of request and response bodies. |
+| [`gravitywell.config`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#saved-pi-holes) | `load_config()` and the saved Pi-holes. |
+| [`gravitywell.tls`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#https-certificates) | Trusting a Pi-hole's own HTTPS certificate. |
+| [`gravitywell.mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#mcp-server) | The MCP server, with the `mcp` extra. |
+| [`gravitywell`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#command-line) | The command line. |
+
+## Clients
+
+```py
+PiHole(base_url, *, auth, verify=True, transport=None)
+AsyncPiHole(base_url, *, auth, verify=True, transport=None)
+```
+
+`PiHole` is an `httpx2.Client`, and `AsyncPiHole` an `httpx2.AsyncClient`, with the same methods as `async def`. See [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md) and [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
+
+| Argument | What it is |
+|---|---|
+| `base_url` | The Pi-hole's URL, such as `http://pi.hole`. The client sets its path to `/api`. |
+| `auth` | A `PiHoleAuth`. |
+| `verify` | `True`, `False` to skip the check, or an `ssl.SSLContext`, such as from `gravitywell.tls`. |
+| `transport` | An `httpx2` transport in place of the network, for tests. |
+
+Close a client to log out: leave its `with` block, or call `close()`, or `await aclose()`.
+
+```py
+PiHoleAuth(password: str | Callable[[], str])
+```
+
+Log in to a Pi-hole with a password, and send its session on requests.
+
+Pass it as a client's `auth=`:
+
+    with PiHole("http://pi.hole", auth=PiHoleAuth(password)) as api:
+        api.info.version()
+
+It logs in before the first request (`POST /api/auth`), sends the session in
+the `X-FTL-SID` header, and logs in again once if a request gets a 401.
+Concurrent requests share one login, since a Pi-hole allows only a few
+sessions at a time. A failed login raises `clientx.StatusError`, an
+`httpx2.HTTPStatusError`, with the login's response, as a failed request
+does. Its `body` is a `SessionResponse` for a wrong password, whose
+`session.message` says so, and an `ErrorResponse` for other errors, such
+as too many logins. The clients log out when they close.
+
+Use an application password, which Pi-hole's settings create. Two-factor
+authentication isn't supported. To read the password at each login, such
+as from a secret file that's replaced when it changes, pass a function
+that returns it: `PiHoleAuth(lambda: path.read_text().strip())`. Async
+clients call it in the event loop, so it should be quick.
+
+## Two Pi-holes
+
+See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary). `areplicate` takes `AsyncPiHole` clients, and is otherwise the same. Neither is an AI tool.
+
+```py
+replicate(
+    primary: PiHole,
+    secondary: PiHole,
+    *,
+    update_gravity: bool = True,
+) -> ReplicationReport
+```
+
+Copy the primary Pi-hole's rules, lists and settings to the secondary.
+
+It copies them once, as they are when it runs: the secondary doesn't follow
+later changes, so call it again after them. It restores the primary's
+groups, lists, domain rules and clients onto the secondary, replacing its
+own, from a Teleporter backup that never leaves memory. It updates the
+secondary's gravity, so the lists' domains take effect, then copies the
+primary's `dns`, `resolver` and `database` settings, such as local DNS
+records and upstreams, in one change. The secondary keeps its passwords, web
+server, DHCP and NTP settings, the settings of its own machine
+(`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
+`dns.hostRecord`), and those an environment variable sets on it.
+
+It never changes the primary, and reads both Pi-holes before it changes
+the secondary, so a failed read leaves the secondary as it was. The
+restore restarts the secondary's FTL, which it waits for, and a settings
+change may restart it again: each pauses its DNS for a few seconds. With
+application passwords, both Pi-holes need `webserver.api.app_sudo` on: the
+backup and the restore answer 403 without it.
+
+| Argument | Description |
+|---|---|
+| `primary` | The Pi-hole to copy from. It's only read. |
+| `secondary` | The Pi-hole to copy to. |
+| `update_gravity` | Whether to update the secondary's gravity after restoring the lists, which takes seconds to minutes. Without it, a list the secondary didn't have blocks nothing until its next update. |
+
+Returns the tables restored, the settings changed and skipped, and the gravity
+update.
+
+| Error | Raised |
+|---|---|
+| `clientx.StatusError` | If a Pi-hole answers with an error, its `body` an `ErrorResponse`. A failure after the restore leaves the secondary's gravity tables replaced. |
+| `TimeoutError` | If the secondary doesn't restart within a minute of the restore. |
+
+See [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
+
+```py
+combine_stats(*apis: PiHole) -> CombinedStats
+```
+
+Combine several Pi-holes' statistics of the last 24 hours as one's.
+
+It adds up the queries, their history slot by slot, and their rates, and
+works out the share blocked from the sums. It counts active clients by IP
+address across the Pi-holes, so a device that uses both counts once, and
+keeps what doesn't add up for each Pi-hole: its summary, blocking status,
+messages, updates and FTL uptime. A Pi-hole that doesn't answer is left out,
+and listed in `failed`; each takes 7 requests.
+
+| Argument | Description |
+|---|---|
+| `*apis` | The Pi-holes, at least one. They're only read. |
+
+Returns the combined statistics, and each Pi-hole's own.
+
+| Error | Raised |
+|---|---|
+| `httpx2.HTTPError` | The first Pi-hole's error, if none answered. |
+| `ValueError` | If no Pi-hole is given. |
+
+## Versions
+
+| Name | What it is |
+|---|---|
+| `PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component, such as `{"core": "v6.6", "web": "v6.6.1", "ftl": "v6.9"}`. See [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md). |
+| `__version__` | gravitywell's version, such as `0.9.0`. |
+
+## Models
+
+`gravitywell.models` holds the Pydantic models of request and response bodies, such as `SummaryResponse` and `TimeRange`. Import each from there.
+
+Each method returns a model of the whole response body. Each response model has `took`, the seconds the Pi-hole spent.
+
+## Saved Pi-holes
+
+From `gravitywell.config`. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes).
+
+```py
+load_config(*, directory: Path | None = None) -> PiHoleConfigs
+```
+
+Load the saved Pi-holes: the primary, and the secondary if there is one.
+
+It reads each Pi-hole's URL and certificate check from `config.toml`, and
+its password from the section of the same name in `credentials.toml`, in
+`directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
+`$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
+It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
+environment don't count. The secondary is `None` only when `config.toml`
+has no `[secondary]` section: one with a wrong value raises, rather than
+being skipped.
+
+| Argument | Description |
+|---|---|
+| `directory` | The folder of the saved files, in place of the default. |
+
+| Error | Raised |
+|---|---|
+| `FileNotFoundError` | If `config.toml`, `credentials.toml` or a CA file is missing. |
+| `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no `[primary]` section or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both. |
+
+```py
+PiHoleConfigs(primary: PiHoleConfig, secondary: PiHoleConfig | None)
+```
+
+The saved Pi-holes, ready to connect to.
+
+Iterating over it yields the primary, then the secondary if one is saved.
+
+| Attribute | Description |
+|---|---|
+| `primary` | The primary Pi-hole. |
+| `secondary` | The secondary Pi-hole, or `None` if none is saved. |
+
+```py
+PiHoleConfig(url: str, password: str, verify: ssl.SSLContext | bool)
+```
+
+A saved Pi-hole, ready to connect to.
+
+| Attribute | Description |
+|---|---|
+| `url` | The Pi-hole's URL, such as `http://pi.hole`. |
+| `password` | Its application password, left out of the `repr`. |
+| `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file saved for it. |
+
+`PiHoleName` is `Literal["primary", "secondary"]`.
+
+## HTTPS certificates
+
+From `gravitywell.tls`. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
+
+```py
+pihole_key(pin: str) -> ssl.SSLContext
+```
+
+Trust the Pi-hole whose certificate has this public key, and no other.
+
+The pin is the SHA-256 of the certificate's public key, in base64, as
+`gravitywell trust HOST` prints it (`sha256/` before it, and hex, work
+too). A new certificate for the same key keeps working; a new key fails
+with `ssl.SSLCertVerificationError`, before the request, and so the
+password, is sent.
+
+The certificate a Pi-hole makes itself gets a new key each time it's
+renewed, every 45 days by default. To keep one key, set the Pi-hole's
+`webserver.tls.validity` to `0` and make a certificate once, with
+`sudo pihole-FTL --gen-x509 /etc/pihole/tls.pem`: it's valid for about 30
+years, and never renewed.
+
+The certificate's chain, name and dates aren't checked: the key is. A
+Pi-hole is often reached by an address its certificate doesn't name.
+
+| Error | Raised |
+|---|---|
+| `ValueError` | If `pin` isn't a SHA-256 digest. |
+
+```py
+pihole_certificate(certificate: str | bytes | PathLike[str]) -> ssl.SSLContext
+```
+
+Trust this certificate, or the authority that signed it, until replaced.
+
+`certificate` is the PEM text, or a path to a PEM file: the Pi-hole's own
+certificate, or its authority, `/etc/pihole/tls_ca.crt` on the Pi-hole.
+The name isn't checked, as a Pi-hole is often reached by an address its
+certificate doesn't name, and Python 3.13's strict checks are relaxed, as
+the authority a Pi-hole makes lacks the key usage extension they require.
+The certificate a Pi-hole makes itself, and its authority, are replaced
+every 45 days by default: `pihole_key` explains how to keep one.
+
+```py
+key_pin(der: bytes) -> str
+```
+
+Return the pin of a DER certificate's public key: its SHA-256, in base64.
+
+That's the SubjectPublicKeyInfo's digest, as `curl --pinnedpubkey` and
+`openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64`
+compute it.
+
+| Error | Raised |
+|---|---|
+| `ValueError` | If `der` isn't a certificate, or its key is of a kind `cryptography` can't read. |
+
+## MCP server
+
+From `gravitywell.mcp`, with the `mcp` extra. See [Building your own server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#building-your-own-server).
+
+```py
+create_server(
+    api: AsyncPiHole,
+    *,
+    secondary: AsyncPiHole | None = None,
+    areas: Collection[str] | None = None,
+    access: Access = Access.READ,
+) -> FastMCP
+```
+
+Build an MCP server with `api`'s AI tools.
+
+It registers the tools of the areas named, or of every area, that `access`
+allows. With a `secondary`, it also registers `insights_combined_stats`, in
+the `insights` area, which combines both Pi-holes' statistics, and with
+`Access.DESTRUCTIVE`, `replicate_to_secondary`, in the `replicate` area,
+which copies `api`'s rules, lists and DNS settings to the secondary when
+called. The server closes the clients, logging out, when it stops.
+
+| Argument | Description |
+|---|---|
+| `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
+| `secondary` | A client for a secondary Pi-hole, to combine statistics with and replicate `api` onto. |
+| `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
+| `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
+
+| Error | Raised |
+|---|---|
+| `ValueError` | If an area isn't one of gravitywell's, or `access` isn't an access level. |
+
+`Access`, the access levels:
+
+What the tools may do, from the least allowed to the most.
+
+Each level includes the ones before it. As a `StrEnum`, each is its value,
+as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
+
+| Attribute | Description |
+|---|---|
+| `READ` | The read-only tools, which change nothing. |
+| `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and `replicate_to_secondary`. |
+
+## Command line
+
+`gravitywell`, also `python -m gravitywell`, is in the core package. `mcp` needs the `mcp` extra.
+
+```text
+gravitywell [--config DIR | --env | --env-file FILE] COMMAND
+```
+
+The options before the command choose the Pi-holes for every command: the saved ones, or the one the environment names. See [Command options](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#command-options).
+
+| Command | What it does |
+|---|---|
+| `setup [--pihole primary\|secondary]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates one. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes). |
+| `trust [HOST] [--port PORT] [--save primary\|secondary]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key). |
+| `replicate [--no-gravity]` | Copies the saved primary to the saved secondary, once, and prints what it copied. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes). |
+| `mcp [--pihole …] [--access …] [--areas LIST] [--http [HOST][:PORT]]` | Serves the AI tools over MCP. See [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md). |
+
+## Reading the method tables
+
+Each area below lists its methods, in a table of three columns:
+
+- **Method:** the call on a client named `api`, with its defaults, what it returns, and its docstring's summary. `…` stands for more optional arguments. `AsyncPiHole` has the same method, to `await`.
+- **Pi-hole endpoint:** the request it sends, under `/api`. A method that checks first, such as deleting a local DNS record, sends a `GET` before it.
+- **AI tool:** how [`list_tools`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md) marks its tool, which decides whether [`gravitywell mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do) serves it:
+  - **read-only:** changes nothing. Served by default.
+  - **write:** adds, and deletes or overwrites nothing. Served with `--access write`.
+  - **destructive:** deletes, overwrites, restarts or flushes. Served with `--access destructive`.
+  - **not a tool:** for Python code only.
+
+## Insights: `api.insights`
+
+Methods that answer in one call what takes several endpoints. See [Insights tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md#insights-tools).
+
+| Method | Pi-hole endpoints | AI tool |
+|---|---|---|
+| `api.insights.explain_domain(domain, recent=10)` → `DomainExplanation`<br>Explain what the Pi-hole does with a domain, and why, in one call. | `GET /api/dns/blocking`<br>`GET /api/search/{domain}`<br>`GET /api/groups`<br>`GET /api/queries` | read-only |
+| `api.insights.explain_client(address, recent=10)` → `ClientExplanation`<br>Explain who a client is, which groups it's in, and what it asked for. | `GET /api/network/devices`<br>`GET /api/clients`<br>`GET /api/groups`<br>`GET /api/queries` | read-only |
+| `api.insights.check_health()` → `HealthReport`<br>Check the Pi-hole's health in one call, and list what's wrong. | `GET /api/dns/blocking`<br>`GET /api/info/messages`<br>`GET /api/info/version`<br>`GET /api/lists`<br>`GET /api/padd` | read-only |
+
+## Blocking: `api.dns`
+
+Whether the Pi-hole is blocking, and switching it. See [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.dns.blocking()` → `BlockingResponse`<br>Fetch whether the Pi-hole is blocking ads and trackers right now. | `GET /api/dns/blocking` | read-only |
+| `api.dns.set_blocking(blocking, timer=None)` → `BlockingResponse`<br>Turn the Pi-hole's blocking of ads and trackers on or off. | `POST /api/dns/blocking` | destructive |
+
+## Domain rules: `api.domains`
+
+Allow and deny rules for single domains (`exact`) or patterns (`regex`). See [Blocking or allowing a domain](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#blocking-or-allowing-a-domain).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.domains.list()` → `DomainsResponse`<br>Fetch all of the Pi-hole's allow and deny rules for domains. | `GET /api/domains` | read-only |
+| `api.domains.get(rule_type, rule_kind, domain)` → `DomainsResponse`<br>Fetch one allow or deny rule. | `GET /api/domains/{rule_type}/{rule_kind}/{domain}` | read-only |
+| `api.domains.add(rule_type, rule_kind, domain, comment=None, groups=None, enabled=True)` → `ChangedDomainsResponse`<br>Add allow or deny rules for one or more domains. | `POST /api/domains/{rule_type}/{rule_kind}` | write |
+| `api.domains.update(rule_type, rule_kind, domain, comment=None, groups=None, enabled=True)` → `ChangedDomainsResponse`<br>Change an allow or deny rule's comment, groups or state. | `PUT /api/domains/{rule_type}/{rule_kind}/{domain}` | destructive |
+| `api.domains.move(domain, from_type, from_kind, to_type, to_kind, comment=None, …)` → `ChangedDomainsResponse`<br>Move an allow or deny rule to another type or kind. | `PUT /api/domains/{to_type}/{to_kind}/{domain}` | destructive |
+| `api.domains.delete(rule_type, rule_kind, domain)` → `None`<br>Delete an allow or deny rule. | `DELETE /api/domains/{rule_type}/{rule_kind}/{domain}` | destructive |
+| `api.domains.batch.delete(rules)` → `None`<br>Delete several allow or deny rules at once. | `POST /api/domains:batchDelete` | destructive |
+
+## Blocklists and allowlists: `api.lists`
+
+The blocklists and allowlists the Pi-hole subscribes to. See [Subscribing to a list](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#subscribing-to-a-list).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.lists.list(list_type=None)` → `ListsResponse`<br>Fetch the blocklists and allowlists the Pi-hole subscribes to. | `GET /api/lists` | read-only |
+| `api.lists.get(address, list_type=None)` → `ListsResponse`<br>Fetch one subscribed list by its URL. | `GET /api/lists/{address}` | read-only |
+| `api.lists.add(list_type, address, comment=None, groups=None, enabled=True)` → `ChangedListsResponse`<br>Subscribe the Pi-hole to one or more blocklists or allowlists. | `POST /api/lists` | write |
+| `api.lists.update(address, list_type, comment=None, groups=None, enabled=True)` → `ChangedListsResponse`<br>Change a subscribed list's comment, groups or state. | `PUT /api/lists/{address}` | destructive |
+| `api.lists.delete(address, list_type)` → `None`<br>Unsubscribe the Pi-hole from a list. | `DELETE /api/lists/{address}` | destructive |
+| `api.lists.batch.delete(lists)` → `None`<br>Unsubscribe the Pi-hole from several lists at once. | `POST /api/lists:batchDelete` | destructive |
+
+## Groups: `api.groups`
+
+Groups of clients, which rules and lists apply to. The Default group has ID `0`. See [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.groups.list()` → `GroupsResponse`<br>Fetch the Pi-hole's groups of clients. | `GET /api/groups` | read-only |
+| `api.groups.get(name)` → `GroupsResponse`<br>Fetch one group by its name. | `GET /api/groups/{name}` | read-only |
+| `api.groups.add(name, comment=None, enabled=True)` → `ChangedGroupsResponse`<br>Add one or more groups. | `POST /api/groups` | write |
+| `api.groups.update(name, comment=None, enabled=True)` → `ChangedGroupsResponse`<br>Change a group's comment or state. | `PUT /api/groups/{name}` | destructive |
+| `api.groups.rename(name, new_name, comment=None, enabled=True)` → `ChangedGroupsResponse`<br>Rename a group. | `PUT /api/groups/{name}` | destructive |
+| `api.groups.delete(name)` → `None`<br>Delete a group. | `DELETE /api/groups/{name}` | destructive |
+| `api.groups.batch.delete(groups)` → `None`<br>Delete several groups at once. | `POST /api/groups:batchDelete` | destructive |
+
+## Clients: `api.clients`
+
+The devices the Pi-hole recognizes by IP address, subnet, MAC address, hostname or interface, and their groups. See [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.clients.list()` → `ClientsResponse`<br>Fetch the clients the Pi-hole recognizes, with their groups. | `GET /api/clients` | read-only |
+| `api.clients.get(client)` → `ClientsResponse`<br>Fetch one client by its identifier. | `GET /api/clients/{client}` | read-only |
+| `api.clients.suggestions(count=50)` → `ClientSuggestionsResponse`<br>Fetch devices the Pi-hole has seen that aren't configured clients. | `GET /api/clients/_suggestions` | read-only |
+| `api.clients.add(client, comment=None, groups=None)` → `ChangedClientsResponse`<br>Add one or more clients, to put devices into groups. | `POST /api/clients` | write |
+| `api.clients.update(client, comment=None, groups=None)` → `ChangedClientsResponse`<br>Change a client's comment or groups. | `PUT /api/clients/{client}` | destructive |
+| `api.clients.delete(client)` → `None`<br>Delete a client. | `DELETE /api/clients/{client}` | destructive |
+| `api.clients.batch.delete(clients)` → `None`<br>Delete several clients at once. | `POST /api/clients:batchDelete` | destructive |
+
+## Search: `api.search`
+
+The rules and list entries that match a domain. See [Finding out why a domain is blocked](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#finding-out-why-a-domain-is-blocked).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.search.lists(domain, partial=False, count=20)` → `SearchResponse`<br>Find the allow/deny rules and list entries that match a domain. | `GET /api/search/{domain}` | read-only |
+
+## Statistics: `api.stats`
+
+Totals and top lists over the last 24 hours, and, under `database`, over a time range. See [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.stats.summary()` → `SummaryResponse`<br>Fetch totals of the Pi-hole's queries, clients and blocklists. | `GET /api/stats/summary` | read-only |
+| `api.stats.top_domains(blocked=False, count=10)` → `TopDomainsResponse`<br>Fetch the most queried domains, permitted or blocked. | `GET /api/stats/top_domains` | read-only |
+| `api.stats.top_clients(blocked=False, count=10)` → `TopClientsResponse`<br>Fetch the clients that sent the Pi-hole the most queries. | `GET /api/stats/top_clients` | read-only |
+| `api.stats.upstreams()` → `UpstreamsResponse`<br>Fetch the Pi-hole's upstream DNS servers, with counts and speeds. | `GET /api/stats/upstreams` | read-only |
+| `api.stats.query_types()` → `QueryTypesResponse`<br>Fetch how many queries of each DNS record type the Pi-hole got. | `GET /api/stats/query_types` | read-only |
+| `api.stats.recent_blocked(count=1)` → `RecentBlockedResponse`<br>Fetch the domains the Pi-hole blocked most recently. | `GET /api/stats/recent_blocked` | read-only |
+| `api.stats.database.summary(time_range)` → `DatabaseSummaryResponse`<br>Fetch totals of the Pi-hole's queries over a time range. | `GET /api/stats/database/summary` | read-only |
+| `api.stats.database.top_domains(time_range, blocked=False, count=10)` → `DatabaseTopDomainsResponse`<br>Fetch the most queried domains over a time range. | `GET /api/stats/database/top_domains` | read-only |
+| `api.stats.database.top_clients(time_range, blocked=False, count=10)` → `DatabaseTopClientsResponse`<br>Fetch the clients that sent the most queries over a time range. | `GET /api/stats/database/top_clients` | read-only |
+| `api.stats.database.upstreams(time_range)` → `DatabaseUpstreamsResponse`<br>Fetch where the Pi-hole's queries went over a time range. | `GET /api/stats/database/upstreams` | read-only |
+| `api.stats.database.query_types(time_range)` → `QueryTypesResponse`<br>Fetch the Pi-hole's queries by DNS record type over a time range. | `GET /api/stats/database/query_types` | read-only |
+
+## Activity history: `api.history`
+
+Query counts in 10-minute slots, over the last 24 hours or, under `database`, a time range. See [Seeing activity over time](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#seeing-activity-over-time).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.history.activity()` → `ActivityResponse`<br>Fetch the Pi-hole's query counts over the last 24 hours. | `GET /api/history` | read-only |
+| `api.history.clients(count=None)` → `ClientActivityResponse`<br>Fetch each client's query counts over the last 24 hours. | `GET /api/history/clients` | read-only |
+| `api.history.database.activity(time_range)` → `DatabaseActivityResponse`<br>Fetch the Pi-hole's query counts over a time range. | `GET /api/history/database` | read-only |
+| `api.history.database.clients(time_range)` → `DatabaseClientActivityResponse`<br>Fetch each client's query counts over a time range. | `GET /api/history/database/clients` | read-only |
+
+## Query log: `api.queries`
+
+The query log, one entry per DNS query. See [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.queries.log(time_range=None, domain=None, client_ip=None, client_name=None, …)` → `QueryLogResponse`<br>Fetch DNS queries from the Pi-hole's query log, newest first. | `GET /api/queries` | read-only |
+| `api.queries.suggestions(count=30)` → `QuerySuggestionsResponse`<br>Fetch values to filter the query log by. | `GET /api/queries/suggestions` | read-only |
+
+## Settings: `api.config`
+
+Local DNS and CNAME records, upstream servers, reverse servers, static DHCP leases, and the other settings gravitywell covers. Changes need `app_sudo` with an application password. See [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.config.dns_records()` → `DnsRecordsResponse`<br>List the local DNS records: hostnames the Pi-hole answers itself. | `GET /api/config/dns/hosts` | read-only |
+| `api.config.add_dns_record(ip, hostname)` → `None`<br>Add a local DNS record, so the Pi-hole answers `hostname` with `ip`. | `PUT /api/config/dns/hosts/{entry}` | write |
+| `api.config.delete_dns_record(ip, hostname)` → `None`<br>Delete a local DNS record, so the Pi-hole stops answering `hostname`. | `DELETE /api/config/dns/hosts/{entry}` | destructive |
+| `api.config.cname_records()` → `CnameRecordsResponse`<br>List the local CNAME records: aliases the Pi-hole answers itself. | `GET /api/config/dns/cnameRecords` | read-only |
+| `api.config.add_cname_record(domain, target, ttl=None)` → `None`<br>Add a local CNAME record, making `domain` an alias of `target`. | `PUT /api/config/dns/cnameRecords/{entry}` | write |
+| `api.config.delete_cname_record(domain, target)` → `None`<br>Delete a local CNAME record, so `domain` is no longer an alias. | `DELETE /api/config/dns/cnameRecords/{entry}` | destructive |
+| `api.config.upstreams()` → `UpstreamServersResponse`<br>List the upstream DNS servers the Pi-hole forwards queries to. | `GET /api/config/dns/upstreams` | read-only |
+| `api.config.set_upstreams(servers)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config` | destructive |
+| `api.config.settings(key)` → `ConfigSettingsResponse`<br>Read Pi-hole settings, with Pi-hole's own description of each. | `GET /api/config/{key}?detailed=true` | read-only |
+| `api.config.update(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config` | destructive |
+| `api.config.update_unchecked(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none, unchecked: `update()` without its checks, for code. | `PATCH /api/config` | not a tool |
+| `api.config.reverse_servers()` → `ReverseServersResponse`<br>List the reverse servers, formerly called conditional forwarding. | `GET /api/config/dns/revServers` | read-only |
+| `api.config.add_reverse_server(network, server, domain=None, enabled=True)` → `None`<br>Add a reverse server, formerly called conditional forwarding. | `PUT /api/config/dns/revServers/{entry}` | write |
+| `api.config.delete_reverse_server(network, server)` → `None`<br>Delete a reverse server, formerly called conditional forwarding. | `DELETE /api/config/dns/revServers/{entry}` | destructive |
+| `api.config.static_leases()` → `StaticLeasesResponse`<br>List the static DHCP leases: addresses a device always gets. | `GET /api/config/dhcp/hosts` | read-only |
+| `api.config.add_static_lease(hwaddr, ip, hostname=None)` → `None`<br>Add a static DHCP lease, so a device always gets the same address. | `PUT /api/config/dhcp/hosts/{entry}` | write |
+| `api.config.delete_static_lease(hwaddr)` → `None`<br>Delete a device's static DHCP lease. | `DELETE /api/config/dhcp/hosts/{entry}` | destructive |
+
+## DHCP: `api.dhcp`
+
+The leases of the Pi-hole's DHCP server. See [Seeing the devices on your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#seeing-the-devices-on-your-network).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.dhcp.leases()` → `DhcpLeasesResponse`<br>Fetch the IP addresses the Pi-hole's DHCP server has leased. | `GET /api/dhcp/leases` | read-only |
+| `api.dhcp.delete_lease(ip)` → `None`<br>End a DHCP lease, freeing its IP address. | `DELETE /api/dhcp/leases/{ip}` | destructive |
+
+## Network: `api.network`
+
+The devices the Pi-hole has seen, and its machine's interfaces, routes and gateway. See [Seeing the devices on your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#seeing-the-devices-on-your-network).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.network.devices(max_devices=10, max_addresses=3)` → `NetworkDevicesResponse`<br>Fetch the devices the Pi-hole has seen on the network. | `GET /api/network/devices` | read-only |
+| `api.network.delete_device(device_id)` → `None`<br>Remove a device from the Pi-hole's network table. | `DELETE /api/network/devices/{device_id}` | destructive |
+| `api.network.gateway()` → `GatewayResponse`<br>Fetch the Pi-hole machine's default routes and gateways. | `GET /api/network/gateway` | read-only |
+| `api.network.interfaces()` → `InterfacesResponse`<br>Fetch the Pi-hole machine's network interfaces. | `GET /api/network/interfaces` | read-only |
+| `api.network.routes()` → `RoutesResponse`<br>Fetch the Pi-hole machine's routes, from every routing table. | `GET /api/network/routes` | read-only |
+
+## Pi-hole information: `api.info`
+
+Versions, the machine's resources and sensors, FTL's state, and the diagnosis messages. See [Health and maintenance](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.info.messages()` → `MessagesResponse`<br>Fetch the problems the Pi-hole reports on its diagnosis page. | `GET /api/info/messages` | read-only |
+| `api.info.message_count()` → `MessageCountResponse`<br>Fetch how many problems the Pi-hole reports. | `GET /api/info/messages/count` | read-only |
+| `api.info.delete_messages(ids)` → `None`<br>Delete diagnosis messages, such as ones whose problem is fixed. | `DELETE /api/info/messages/{ids}` | destructive |
+| `api.info.system()` → `SystemInfoResponse`<br>Fetch the Pi-hole machine's uptime, memory, processes and CPU use. | `GET /api/info/system` | read-only |
+| `api.info.host()` → `HostInfoResponse`<br>Fetch the Pi-hole machine's operating system and hardware model. | `GET /api/info/host` | read-only |
+| `api.info.sensors()` → `SensorsResponse`<br>Fetch the Pi-hole machine's hardware sensors and CPU temperature. | `GET /api/info/sensors` | read-only |
+| `api.info.ftl()` → `FtlInfoResponse`<br>Fetch FTL's database contents, privacy level and resource use. | `GET /api/info/ftl` | read-only |
+| `api.info.database()` → `DatabaseInfoResponse`<br>Fetch the query database's size and how many queries it holds. | `GET /api/info/database` | read-only |
+| `api.info.metrics()` → `MetricsResponse`<br>Fetch FTL's DNS cache and reply counters, and its DHCP counters. | `GET /api/info/metrics` | read-only |
+| `api.info.version()` → `VersionResponse`<br>Fetch the installed versions of the Pi-hole's components. | `GET /api/info/version` | read-only |
+
+## PADD summary: `api.padd`
+
+The Pi-hole's state in one call, as the PADD dashboard shows it. See [Taking a quick look](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#taking-a-quick-look).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.padd.summary(full=False)` → `PaddResponse`<br>Fetch a summary of the Pi-hole's state in one call, as PADD shows it. | `GET /api/padd` | read-only |
+
+## Logs: `api.logs`
+
+The newest lines of the DNS resolver's, FTL's and the web server's logs, with session IDs redacted. See [Following a log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#following-a-log).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.logs.dnsmasq(next_id=None, lines=None)` → `LogResponse`<br>Fetch the newest lines of the DNS resolver's log, dnsmasq's. | `GET /api/logs/dnsmasq` | read-only |
+| `api.logs.ftl(next_id=None, lines=None)` → `LogResponse`<br>Fetch the newest lines of FTL's log, Pi-hole's own. | `GET /api/logs/ftl` | read-only |
+| `api.logs.webserver(next_id=None, lines=None)` → `LogResponse`<br>Fetch the newest lines of the web server's log. | `GET /api/logs/webserver` | read-only |
+
+## Actions: `api.action`
+
+Gravity updates, restarting FTL, and flushing the query log or the network table. See [Running maintenance actions](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#running-maintenance-actions).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.action.update_gravity()` → `GravityUpdate`<br>Update gravity, downloading the lists and rebuilding their domains. | `POST /api/action/gravity` | destructive |
+| `api.action.restart_dns()` → `None`<br>Restart FTL, the Pi-hole's DNS server, web server and API. | `POST /api/action/restartdns` | destructive |
+| `api.action.flush_logs()` → `None`<br>Delete the last 24 hours of queries and the DNS resolver's log. | `POST /api/action/flush/logs` | destructive |
+| `api.action.flush_network()` → `None`<br>Forget every device in the Pi-hole's network table. | `POST /api/action/flush/network` | destructive |
+
+## Sessions: `api.sessions`
+
+The sessions logged in to the API. Needs `app_sudo` with an application password. See [Ending sessions apps left open](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#ending-sessions-apps-left-open).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.sessions.delete(session_id)` → `None`<br>Log out a session, by its number from the session list. | `DELETE /api/auth/session/{session_id}` | destructive |
+| `api.sessions.list()` → `ActiveSessionsResponse`<br>List the sessions logged in to the Pi-hole's API. | `GET /api/auth/sessions` | read-only |
+
+## Teleporter backups: `api.teleporter`
+
+Teleporter backups, for Python code only: they hold password hashes, so they aren't AI tools. They need `app_sudo` with an application password. See [Backing up a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.teleporter.export()` → `Iterator[bytes]`<br>Download a Teleporter backup of the Pi-hole, as a zip archive. | `GET /api/teleporter` | not a tool |
+| `api.teleporter.restore(archive, parts=None)` → `RestoreResponse`<br>Restore the Pi-hole from a Teleporter backup, replacing its contents. | `POST /api/teleporter` | not a tool |
+
+---
+
+Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md
+
+# Pi-hole compatibility
+
+gravitywell works with **Pi-hole v6** and its REST API. Pi-hole v5 and older had another interface, which gravitywell doesn't support.
+
+## The release it's modeled on
+
+gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
+
+```python
+import os
+
+from gravitywell import PIHOLE_VERSIONS, PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    ftl = api.info.version().version.ftl.local.version
+    tested = PIHOLE_VERSIONS["ftl"]  # v6.9
+    if ftl != tested:
+        print(f"This Pi-hole runs FTL {ftl}; gravitywell was tested against FTL {tested}.")
+```
+
+FTL serves the API, so its version matters most.
+
+## Using another Pi-hole v6 release
+
+Other v6 releases work too, as long as the fields gravitywell reads stay the same:
+
+- **A field a release adds** changes nothing: each model ignores the fields it doesn't use.
+- **A field a release removes or changes** raises `pydantic.ValidationError` from the method that returns it. Please [open an issue](https://github.com/slatecipher/gravitywell/issues) with the Pi-hole's versions.
+
+Each Pi-hole serves the API specification of its own release, at `http://pi.hole/api/docs`.
+
+> [!NOTE]
+> Where Pi-hole's specification and FTL disagree, gravitywell accepts what FTL sends. For a DNS server that isn't running, FTL sends the blocking status `failure`, while the specification says `failed`.
+
+## What it covers
+
+| Pi-hole API | gravitywell |
+|---|---|
+| `/api/auth` | `PiHoleAuth` logs in and out. `api.sessions` lists and deletes sessions. |
+| `/api/action` | `api.action` |
+| `/api/clients` | `api.clients` |
+| `/api/config` | `api.config`, for [the settings it covers](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings). |
+| `/api/dhcp` | `api.dhcp` |
+| `/api/dns` | `api.dns` |
+| `/api/domains` | `api.domains` |
+| `/api/groups` | `api.groups` |
+| `/api/history` | `api.history` |
+| `/api/info` | `api.info` |
+| `/api/lists` | `api.lists` |
+| `/api/logs` | `api.logs` |
+| `/api/network` | `api.network` |
+| `/api/padd` | `api.padd` |
+| `/api/queries` | `api.queries` |
+| `/api/search` | `api.search` |
+| `/api/stats` | `api.stats` |
+| `/api/teleporter` | `api.teleporter`, for Python code only. |
+
+## What it leaves out
+
+| Endpoint | Why |
+|---|---|
+| `GET /api/auth` | It returns the session ID and CSRF token, which a tool would hand to a model. `PiHoleAuth` manages the session. |
+| `GET /api/info/client` | It echoes the request's headers, the session among them. |
+| `GET /api/info/login` | `api.dns.blocking()` gives the DNS server's state already. |
+| `/api/auth/app`, `/api/auth/totp` | They create credentials, which belong in the web interface. |
+| `/api/config`, beyond the settings `api.config` covers | Settings such as the web server's and the passwords could lock you out. |
+| `/api/endpoints`, `/api/docs` | They describe the API itself. |
+| `POST /api/action/flush/arp` | An older name for `POST /api/action/flush/network`. |
+
+gravitywell can't send two-factor codes. With two-factor authentication on, log in with an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password).

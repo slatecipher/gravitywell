@@ -7,6 +7,14 @@ a file, so a page shows a copy of each of its samples, which `make docs`
 
 Each sample also runs on its own, up to the first request it sends, which
 raises instead of reaching the network. A sample's `test_` functions run too.
+
+docs/reference.md shows the package's names with blocks that `make docs`
+(scripts/api_reference.py) writes from their docstrings, so their signatures
+can't drift from the code.
+
+llms-full.txt is llms.txt and the pages it lists, joined by `make docs`
+(scripts/llms_full.py). Every page in docs/ but the guide's index is listed, so
+a new page reaches it.
 """
 
 import contextlib
@@ -27,11 +35,34 @@ import gravitywell
 ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
 SYNC: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "sync_docs.py"))
+REFERENCE: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "api_reference.py"))
+LLMS_FULL: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "llms_full.py"))
 
 
 def test_each_page_shows_its_samples_as_they_are() -> None:
     stale = [page.name for page in SYNC["PAGES"] if SYNC["synced"](page) != page.read_text()]
     assert stale == [], f"Run `make docs` to copy the samples in docs_src/ into {', '.join(stale)}."
+
+
+def test_the_reference_shows_the_docstrings_as_they_are() -> None:
+    page: Path = REFERENCE["PAGE"]
+    assert REFERENCE["generated"](page.read_text()) == page.read_text(), (
+        "Run `make docs` to write docs/reference.md's generated blocks from the docstrings."
+    )
+
+
+def test_llms_full_holds_the_pages_as_they_are() -> None:
+    full: Path = LLMS_FULL["FULL"]
+    assert full.read_text() == LLMS_FULL["generated"](), (
+        "Run `make docs` to join llms.txt and the pages it lists into llms-full.txt."
+    )
+
+
+def test_llms_txt_lists_every_page() -> None:
+    listed = set(LLMS_FULL["pages"]((ROOT / "llms.txt").read_text()))
+    assert listed == (set((ROOT / "docs").glob("*.md")) - {ROOT / "docs" / "README.md"}) | {
+        ROOT / "docker" / "README.md"
+    }
 
 
 def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:

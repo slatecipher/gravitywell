@@ -1,6 +1,6 @@
 # Async clients
 
-`AsyncPiHole` has the same API areas and methods as `PiHole`, as `async def` methods: `await` each one. It takes the same arguments, and the same `PiHoleAuth`.
+For async code, such as a web service or a bot, use `AsyncPiHole`. It has the same areas and methods as `PiHole`, as `async def` methods, and takes the same arguments:
 
 <!-- docs_src/readme/quickstart_async.py -->
 ```python
@@ -25,13 +25,15 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## Closing
+gravitywell runs on asyncio.
 
-Leave its `async with` block, or call `await api.aclose()`, to log out of the Pi-hole. An async app, such as a web service or a bot, creates one client at startup and closes it at shutdown, the way [Sessions](connecting.md#sessions) describes for the sync client.
+## Closing an async client
 
-## Concurrent requests
+Leave the `async with` block, or call `await api.aclose()`, to log out. An app that runs all day creates one client at startup and closes it at shutdown, as [Keeping one client for an app](connecting.md#keeping-one-client-for-an-app) shows.
 
-`asyncio.gather()`, or a task group, sends several requests at once. They share one login: the first request logs in, and the others wait for it rather than each opening a session of its own.
+## Sending requests at once
+
+To send several requests at once, use `asyncio.gather()` or a task group:
 
 <!-- docs_src/async_clients/concurrent.py -->
 ```python
@@ -55,9 +57,11 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## Streaming
+They share one login: the first request logs in, and the others wait for it.
 
-A Teleporter backup arrives as a stream of bytes. On `AsyncPiHole`, `await` the method to start the download, then iterate over its chunks with `async for`:
+## Downloading a backup
+
+A Teleporter backup arrives as a stream of bytes. `await` the method to start the download, then iterate over its chunks with `async for`:
 
 <!-- docs_src/async_clients/streaming.py -->
 ```python
@@ -78,6 +82,5 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## Event loops
-
-gravitywell runs on asyncio. `PiHoleAuth` works with the sync and async clients alike, but give each client its own: it holds that client's session.
+> [!NOTE]
+> Give each client its own `PiHoleAuth`, sync or async: an auth holds one client's session.

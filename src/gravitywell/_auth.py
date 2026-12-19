@@ -1,4 +1,15 @@
-"""Session authentication for a Pi-hole."""
+"""Session authentication for a Pi-hole.
+
+A Pi-hole allows only a few sessions, so `PiHoleAuth` logs in once per
+client, and reuses the session:
+
+- It sends the session in the `X-FTL-SID` header, never as the `sid` query
+  parameter, since httpx2 logs full URLs at `INFO`.
+- It logs in again only after a `401`, once.
+- It logs out when the client closes (`log_out`, `alog_out`).
+- A Pi-hole without a password answers a login with a `null` session ID, so
+  it sends no `X-FTL-SID` header then.
+"""
 
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator

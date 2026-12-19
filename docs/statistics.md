@@ -1,10 +1,13 @@
 # Statistics and the query log
 
-A Pi-hole keeps the last 24 hours of queries in memory, which `api.stats`, `api.history` and `api.queries` read by default, and every query in its query database, 91 days of them by default, which their `database` variants and `disk=True` read.
+A Pi-hole keeps the last 24 hours of queries in memory, which `api.stats`, `api.history` and `api.queries` read. It also keeps every query in its query database, 91 days of them by default:
 
-## Totals and top lists
+- **`api.stats.database` and `api.history.database`** read the database over a [time range](#looking-further-back).
+- **`api.queries.log(disk=True)`** reads the database's query log.
 
-`api.stats.summary()` totals the queries, clients and blocklists. The top lists rank domains by permitted queries, or by blocked ones with `blocked=True`, and clients by all their queries:
+## Seeing what was blocked today
+
+To see how much the Pi-hole blocked, and for whom, read its summary and top lists:
 
 <!-- docs_src/statistics/summary.py -->
 ```python
@@ -23,18 +26,19 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 | Method | What it counts |
 |---|---|
-| `api.stats.summary()` | Queries: total, blocked, forwarded and cached, and by record type, status and reply. Clients, active and total. The blocklists' domains, and when gravity last updated. |
-| `api.stats.top_domains(blocked=False, count=10)` | The most queried domains. |
+| `api.stats.summary()` | Queries, by result, record type and reply. Clients, and the blocklists' domains. |
+| `api.stats.top_domains(blocked=False, count=10)` | The most queried domains. With `blocked=True`, the most blocked. |
 | `api.stats.top_clients(blocked=False, count=10)` | The clients that sent the most queries. |
-| `api.stats.upstreams()` | Where queries went: blocked, answered from the cache, or each upstream server, with its response times. |
-| `api.stats.query_types()` | Queries by record type, such as `A`, `AAAA` and `HTTPS`. |
-| `api.stats.recent_blocked(count=1)` | The most recently blocked domains, newest first, one per query. |
+| `api.stats.upstreams()` | Where queries went: blocked, cached, or each upstream server. |
+| `api.stats.query_types()` | Queries by record type, such as `A` or `HTTPS`. |
+| `api.stats.recent_blocked(count=1)` | The most recently blocked domains, newest first. |
 
-The Pi-hole's privacy level, `misc.privacylevel`, can hide domains or clients: the top lists are then empty, and their totals `None`. Domains and clients excluded in its settings are left out of the top lists.
+> [!NOTE]
+> The Pi-hole's privacy level, `misc.privacylevel`, can hide domains or clients. The top lists are then empty, and their totals `None`. The domains and clients its settings exclude are left out too.
 
-## Several Pi-holes
+## Combining two Pi-holes' statistics
 
-When a network has two Pi-holes, its devices use either, and each Pi-hole counts only its own share. `combine_stats()` combines the statistics of the last 24 hours of any number of Pi-holes into one network's: `acombine_stats()` for `AsyncPiHole` clients, which asks them all at once.
+A network with two Pi-holes splits its queries between them, so each Pi-hole counts only its share. To see the whole network's last 24 hours, combine them with `combine_stats()`:
 
 <!-- docs_src/statistics/combined.py -->
 ```python
@@ -59,26 +63,42 @@ for failure in stats.failed:
     print(f"{failure.host}: {failure.error}")
 ```
 
-It counts each thing the way it can be counted:
+For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
 
-| Field | How |
-|---|---|
-| `queries` | Total, blocked, forwarded and cached queries, and queries per second, added up. `percent_blocked` is worked out from the sums, not averaged: 50% of 100 queries and 0% of 300 make 12.5%. |
-| `active_clients` | The devices that queried any of the Pi-holes, each counted once by IP address, though most use both: adding up the Pi-holes' counts would count them twice. Each Pi-hole's own `127.0.0.1` and `::1` count for it. `None` if a Pi-hole's privacy level hides its clients. |
-| `history` | The 10-minute slots of `api.history.activity()`, added up slot by slot: Pi-hole aligns them to the clock, so the Pi-holes' slots match. |
-| `blocking` | `True` only if every Pi-hole that answered is blocking. |
-| `piholes` | What doesn't add up, for each Pi-hole that answered, in the order given: its `host`, `summary`, `blocking` status, diagnosis `messages`, available `updates`, and `ftl_uptime_ms`, FTL's uptime in milliseconds. |
-| `failed` | Each Pi-hole that didn't answer, with its `host` and the `error`, such as `It couldn't be reached (ConnectError).` The other fields leave it out. If none answered, `combine_stats()` raises the first one's error. |
+Each figure is combined the way it can be:
 
-Unique domains and the top lists aren't combined. The API counts domains for each Pi-hole, so a domain both saw would count twice, and a top list stops at `count`: a domain tenth on one Pi-hole and eleventh on the other would get only one Pi-hole's share. Each Pi-hole takes 7 requests, and `ftl_uptime_ms` tells whether one just restarted: for a while after a start, such as after `replicate()`, it's still reading the last 24 hours back from its database, so its counts are low.
+- **`queries`:** added up. `percent_blocked` comes from the sums: 50% of 100 queries and 0% of 300 make 12.5%.
+- **`active_clients`:** each device counted once, by IP address, though most use both Pi-holes.
+- **`history`:** the 10-minute slots of the [activity](#seeing-activity-over-time), added up slot by slot.
+- **`blocking`:** `True` only if every Pi-hole that answered is blocking.
+- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `summary` and `ftl_uptime_ms`.
+- **`failed`:** each Pi-hole that didn't answer, with its `error`. If none answered, `combine_stats()` raises the first one's error.
 
-## Activity over time
+Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
 
-`api.history.activity()` counts the queries in each 10-minute slot of the last 24 hours, total, cached, blocked and forwarded: the data behind the web interface's activity graph. `api.history.clients()` counts each client's, the busiest ones by name and the rest under `others`.
+> [!NOTE]
+> After a restart, such as after `replicate()`, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
 
-## Time ranges
+## Seeing activity over time
 
-The `database` variants read the query database over a `TimeRange`, from `start` to `until`, which is now by default:
+To graph the queries over the last 24 hours, as the web interface does, read them in 10-minute slots:
+
+<!-- docs_src/statistics/activity.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for slot in api.history.activity().history[-6:]:  # the last hour
+        print(f"{slot.timestamp:%H:%M}  {slot.total:>5} queries, {slot.blocked:>4} blocked")
+```
+
+`api.history.clients()` counts each client's queries in the same slots. It names the busiest clients, and counts the rest under `others`.
+
+## Looking further back
+
+To read more than the last 24 hours, call a `database` method with a `TimeRange`:
 
 <!-- docs_src/statistics/time_range.py -->
 ```python
@@ -98,13 +118,19 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         print(f"{domain.count:>6}  {domain.domain}")
 ```
 
-- Both times need a timezone, such as `datetime.now(UTC)` or `2026-11-24T00:00:00+01:00`: a time without one raises a `pydantic.ValidationError`, as does a `start` that isn't before `until`. gravitywell sends them as Unix seconds.
-- The database gets each query within about a minute, so the last minute may be missing.
-- `api.stats.database` has `summary()`, `top_domains()`, `top_clients()`, `upstreams()` and `query_types()`, and `api.history.database` has `activity()` and `clients()`.
+`until` is now by default. Both times need a timezone, such as `datetime.now(UTC)`. A time without one raises `pydantic.ValidationError`.
 
-## The query log
+The `database` methods mirror the in-memory ones:
 
-`api.queries.log()` returns queries, newest first, with what the Pi-hole did with each: its `status`, its `reply`, the upstream server that answered it, and the `rule_id` or `list_id` that decided it. Filters combine:
+- **`api.stats.database`:** `summary()`, `top_domains()`, `top_clients()`, `upstreams()`, `query_types()`.
+- **`api.history.database`:** `activity()`, `clients()`.
+
+> [!NOTE]
+> The database gets each query within about a minute, so the last minute may be missing.
+
+## Searching the query log
+
+To see a device's or a domain's queries, and what the Pi-hole did with each, filter the query log:
 
 <!-- docs_src/statistics/query_log.py -->
 ```python
@@ -114,31 +140,48 @@ from gravitywell import PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
     # What did the tablet ask for that a blocklist blocked?
-    page = api.queries.log(client_ip="192.168.1.50", upstream="blocklist", count=50)
+    page = api.queries.log(client_ip="192.168.1.50", upstream="blocklist")
     for query in page.queries:
         print(query.time, query.domain, query.status)
-
-    # The next page skips the first 50, with the first page's cursor so new queries don't shift it.
-    if page.records_filtered > 50:
-        page = api.queries.log(
-            client_ip="192.168.1.50", upstream="blocklist", count=50, start=50, cursor=page.cursor
-        )
 ```
 
-- `domain`, `client_ip`, `client_name` and `upstream` match exactly, or with `*` as a wildcard, such as `*.doubleclick.net` or `192.168.1.*`.
-- `upstream="blocklist"` matches every blocked query, `"cache"` those answered from the cache, and `"permitted"` those not blocked.
-- `status`, `reply`, `dnssec` and `query_type` take the values the Pi-hole uses, such as `status="GRAVITY"` for blocked by a blocklist. `api.queries.suggestions()` lists every value of each, and the domains, clients and upstream servers seen most.
-- `time_range=` limits the log to a `TimeRange`, and `disk=True` reads the query database rather than the last 24 hours in memory.
-- `count` queries come back at a time, 100 by default and at most 10,000. `records_filtered` says how many match. For the next page, pass `start=count`, then `2 * count` and so on, each with the first page's `cursor`, so newer queries don't shift later pages.
+The filters combine, and `api.queries.suggestions()` lists the values each takes:
+
+- **`domain`, `client_ip`, `client_name`, `upstream`:** an exact match, or `*` as a wildcard, such as `*.doubleclick.net`.
+- **`upstream`:** also `blocklist` for every blocked query, `cache`, or `permitted`.
+- **`status`, `reply`, `dnssec`, `query_type`:** the Pi-hole's values, such as `status="GRAVITY"`.
+- **`time_range=`:** a `TimeRange`, with `disk=True` to read the database.
+
+### Reading the next page
+
+The log returns `count` queries at a time, 100 by default and at most 10,000. For the next page, pass `start` and the first page's `cursor`:
+
+<!-- docs_src/statistics/query_log_pages.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    first = api.queries.log(upstream="blocklist", count=50)
+    if first.records_filtered > 50:
+        second = api.queries.log(upstream="blocklist", count=50, start=50, cursor=first.cursor)
+```
+
+`records_filtered` says how many queries match. The `cursor` keeps newer queries from shifting later pages.
+
+### What each status means
+
+A query's `status` says what the Pi-hole did with it:
 
 | `status` | What the Pi-hole did |
 |---|---|
 | `GRAVITY` | Blocked: on a blocklist. |
 | `DENYLIST`, `REGEX` | Blocked: an exact or regex deny rule. |
-| `GRAVITY_CNAME`, `DENYLIST_CNAME`, `REGEX_CNAME` | Blocked: an alias in the reply was on a blocklist or matched a deny rule. |
-| `EXTERNAL_BLOCKED_IP`, `EXTERNAL_BLOCKED_NULL`, `EXTERNAL_BLOCKED_NXRA`, `EXTERNAL_BLOCKED_EDE15` | Blocked upstream: the upstream server blocked it. |
+| `GRAVITY_CNAME`, `DENYLIST_CNAME`, `REGEX_CNAME` | Blocked: an alias in the reply was blocked. |
+| `EXTERNAL_BLOCKED_IP`, `EXTERNAL_BLOCKED_NULL`, `EXTERNAL_BLOCKED_NXRA`, `EXTERNAL_BLOCKED_EDE15` | Blocked by the upstream server. |
 | `FORWARDED` | Answered by an upstream server. |
 | `CACHE`, `CACHE_STALE` | Answered from the cache. |
 | `SPECIAL_DOMAIN` | Answered by the Pi-hole itself, as a special domain. |
-| `DBBUSY` | Blocked: the gravity database was busy, so the Pi-hole couldn't check its lists. |
+| `DBBUSY` | Blocked: the gravity database was busy. |
 | `RETRIED`, `RETRIED_DNSSEC`, `IN_PROGRESS`, `UNKNOWN` | Retried, still in progress, or not known. |
