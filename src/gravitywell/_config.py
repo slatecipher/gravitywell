@@ -11,6 +11,8 @@ from typing import Any, Literal, cast
 import tomli_w
 from httpx2 import URL, InvalidURL
 
+from gravitywell._tls import normal_pin, pihole_key
+
 type PiHoleName = Literal["primary", "secondary"]
 
 CONFIG_FILE = "config.toml"
@@ -37,22 +39,30 @@ class PiHoleConfig(_PiHole):
         url: The Pi-hole's URL, such as `http://pi.hole`.
         password: Its application password, left out of the `repr`.
         verify: How to check its HTTPS certificate, for a client's `verify=`:
-            `True`, `False`, or an `ssl.SSLContext` that trusts the CA file
-            saved for it.
+            `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or
+            the CA file saved for it.
     """
 
     verify: ssl.SSLContext | bool
 
 
 @dataclass(frozen=True)
+class KeyPin:
+    """A Pi-hole's key pin, which `save_config()` saves as `key_pin`."""
+
+    pin: str
+
+
+@dataclass(frozen=True)
 class SavedPiHole(_PiHole):
     """A Pi-hole to save: its URL, password and certificate check.
 
-    `verify` is `True`, `False`, or a CA file, which `load_config()` reads
-    relative to the folder when the path is relative.
+    `verify` is `True`, `False`, a CA file, which `load_config()` reads
+    relative to the folder when the path is relative, or a `KeyPin`, saved as
+    `key_pin` in place of `verify`.
     """
 
-    verify: bool | Path
+    verify: bool | Path | KeyPin
 
 
 @dataclass(frozen=True)
@@ -76,6 +86,14 @@ class PiHoleConfigs:
             yield self.secondary
 
 
+@dataclass(frozen=True)
+class SavedPiHoles:
+    """The saved Pi-holes as written, for `setup` and `trust` to change."""
+
+    primary: SavedPiHole
+    secondary: SavedPiHole | None
+
+
 def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
     """Load the saved Pi-holes: the primary, and the secondary if there is one.
 
@@ -96,7 +114,33 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
             missing.
         ValueError: If `config.toml` or `credentials.toml` isn't valid TOML,
             `config.toml` has no `[primary]` section or has a wrong value, a
-            Pi-hole has no password, or a CA file holds no certificate.
+            Pi-hole has no password, or a CA file holds no certificate. A
+            Pi-hole's section has `verify` or `key_pin`, not both.
+    """
+    directory = directory or default_dir()
+    saved = load_saved(directory=directory)
+
+    def ready(pi_hole: SavedPiHole) -> PiHoleConfig:
+        if isinstance(pi_hole.verify, KeyPin):
+            return PiHoleConfig(pi_hole.url, pi_hole.password, pihole_key(pi_hole.verify.pin))
+        if isinstance(pi_hole.verify, Path):
+            # A relative path is relative to the folder of the saved files.
+            context = ssl_context(directory / pi_hole.verify.expanduser())
+            return PiHoleConfig(pi_hole.url, pi_hole.password, context)
+        return PiHoleConfig(pi_hole.url, pi_hole.password, pi_hole.verify)
+
+    return PiHoleConfigs(ready(saved.primary), None if saved.secondary is None else ready(saved.secondary))
+
+
+def load_saved(*, directory: Path | None = None) -> SavedPiHoles:
+    """Read the saved Pi-holes as written, checked as `load_config()` checks.
+
+    A CA file is left as its path, unread, so writing them back with
+    `save_config()` changes nothing.
+
+    Raises:
+        FileNotFoundError: If `config.toml` or `credentials.toml` is missing.
+        ValueError: As `load_config()` raises it.
     """
     directory = directory or default_dir()
     config_file = directory / CONFIG_FILE
@@ -104,7 +148,7 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
     config = _load_toml(config_file)
     credentials = _load_toml(credentials_file)
 
-    def pi_hole(name: PiHoleName) -> PiHoleConfig:
+    def pi_hole(name: PiHoleName) -> SavedPiHole:
         settings = _section(config, name)
         if settings is None:
             raise ValueError(f"{config_file} has no [{name}] Pi-hole.")
@@ -113,21 +157,43 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
             raise ValueError(
                 f'url in [{name}] of {config_file} must be an http:// or https:// URL, such as "http://pi.hole".'
             )
-        verify = settings.get("verify")
-        if not isinstance(verify, bool | str) or verify == "":
-            raise ValueError(f"verify in [{name}] of {config_file} must be true, false, or a CA file's path.")
+        check = _certificate_check(settings, f"[{name}] of {config_file}")
         # An empty password is for a Pi-hole that has none.
         password = (_section(credentials, name) or {}).get("password")
         if not isinstance(password, str):
             raise ValueError(f'password in [{name}] of {credentials_file} must be set, such as password = "...".')
-        if isinstance(verify, str):
-            # A relative path is relative to the folder of the saved files.
-            return PiHoleConfig(url, password, ssl_context(directory / Path(verify).expanduser()))
-        return PiHoleConfig(url, password, verify)
+        return SavedPiHole(url, password, check)
 
     primary = pi_hole("primary")
     secondary = pi_hole("secondary") if "secondary" in config else None
-    return PiHoleConfigs(primary, secondary)
+    return SavedPiHoles(primary, secondary)
+
+
+def _certificate_check(settings: dict[str, object], where: str) -> bool | Path | KeyPin:
+    """Read a section's `verify` or `key_pin`, as written.
+
+    Raises:
+        ValueError: If it has neither or both, or a wrong value.
+    """
+    verify, pin = settings.get("verify"), settings.get("key_pin")
+    if (verify is None) == (pin is None):
+        raise ValueError(
+            f"{where} needs one of verify (true, false, or a CA file's path) and key_pin, which "
+            "`gravitywell trust HOST` prints."
+        )
+    if pin is not None:
+        if not isinstance(pin, str):
+            raise ValueError(f"key_pin in {where} must be a string.")
+        try:
+            normal_pin(pin)
+        except ValueError as error:
+            raise ValueError(f"key_pin in {where}: {error}") from None
+        return KeyPin(pin)
+    if isinstance(verify, bool):
+        return verify
+    if not isinstance(verify, str) or verify == "":
+        raise ValueError(f"verify in {where} must be true, false, or a CA file's path.")
+    return Path(verify)
 
 
 def _section(data: dict[str, Any], name: str) -> dict[str, object] | None:
@@ -153,13 +219,15 @@ def save_config(primary: SavedPiHole, secondary: SavedPiHole | None = None, *, d
     # The passwords first, so config.toml never names a Pi-hole without one.
     credentials = {name: {"password": pi_hole.password} for name, pi_hole in pi_holes.items()}
     _write_private(directory / CREDENTIALS_FILE, f"{_CREDENTIALS_HEADER}\n{tomli_w.dumps(credentials)}")
-    config = {name: {"url": pi_hole.url, "verify": _verify(pi_hole.verify)} for name, pi_hole in pi_holes.items()}
+    config = {name: {"url": pi_hole.url, **_check(pi_hole.verify)} for name, pi_hole in pi_holes.items()}
     _write_private(directory / CONFIG_FILE, f"{_HEADER}\n{tomli_w.dumps(config)}")
 
 
-def _verify(verify: bool | Path) -> bool | str:
+def _check(verify: bool | Path | KeyPin) -> dict[str, bool | str]:
+    if isinstance(verify, KeyPin):
+        return {"key_pin": verify.pin}
     # TOML has no path type.
-    return verify if isinstance(verify, bool) else str(verify)
+    return {"verify": verify if isinstance(verify, bool) else str(verify)}
 
 
 def default_dir() -> Path:

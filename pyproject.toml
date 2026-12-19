@@ -31,6 +31,8 @@ dependencies = [
     # The `gravitywell` command, `gravitywell setup` first.
     "click>=8.1",
     "clientx>=0.17.0",
+    # Key pins for `gravitywell.tls`: reads a certificate's public key.
+    "cryptography>=44.0",
     # Imported directly (`PiHoleAuth` is an `httpx2.Auth`), not only through ClientX.
     "httpx2>=2.17.0",
     "pydantic>=2.12.5",

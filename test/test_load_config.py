@@ -13,6 +13,7 @@ from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
 #       -keyout /dev/null -subj "/CN=gravitywell test CA" -days 36500 \
 #       -addext "keyUsage=critical,keyCertSign,cRLSign" -out test/data/ca.pem
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
+PIN = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 CA_SUBJECT = ((("commonName", "gravitywell test CA"),),)
 
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
@@ -117,8 +118,23 @@ def test_load_config_names_a_missing_file(config_dir: Path, write_config: WriteC
         pytest.param(
             '[primary]\nurl = "http://pi.hole"\nverity = false\n',
             None,
-            r"verify in \[primary\]",
+            r"\[primary\] of .* needs one of verify .* and key_pin",
             id="verify misspelled",
+        ),
+        pytest.param(
+            f'[primary]\nurl = "https://pi.hole"\nverify = true\nkey_pin = "{PIN}"\n',
+            None,
+            r"\[primary\] of .* needs one of verify .* and key_pin",
+            id="verify and key_pin",
+        ),
+        pytest.param(
+            '[primary]\nurl = "https://pi.hole"\nkey_pin = "abc"\n',
+            None,
+            r"key_pin in \[primary\] of .*: Not a SHA-256 key pin",
+            id="key_pin not a pin",
+        ),
+        pytest.param(
+            '[primary]\nurl = "https://pi.hole"\nkey_pin = 42\n', None, r"key_pin in \[primary\]", id="key_pin 42"
         ),
         pytest.param('[primary]\nurl = "http://pi.hole"\nverify = 1\n', None, r"verify in \[primary\]", id="verify 1"),
         pytest.param(
@@ -219,3 +235,14 @@ def test_gravitywell_config_dir_wins_over_xdg_config_home(
     monkeypatch.setenv("GRAVITYWELL_CONFIG_DIR", str(chosen))
 
     assert (load_config().primary.url, load_config().primary.password) == ("http://chosen.lan", "chosen")
+
+
+def test_load_config_pins_the_key_saved(write_config: WriteConfig) -> None:
+    write_config(f'[primary]\nurl = "https://192.168.1.2"\nkey_pin = "sha256/{PIN}"\n', primary="primary-password")
+
+    context = load_config().primary.verify
+
+    # pihole_key's context: no chain or name check, as the pin is the check.
+    assert isinstance(context, ssl.SSLContext)
+    assert (context.verify_mode, context.check_hostname) == (ssl.CERT_NONE, False)
+    assert context.sslsocket_class is not ssl.SSLSocket

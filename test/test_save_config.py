@@ -1,10 +1,11 @@
 import shutil
+import ssl
 import stat
 from pathlib import Path
 
 import pytest
 
-from gravitywell._config import SavedPiHole, save_config
+from gravitywell._config import KeyPin, SavedPiHole, save_config
 from gravitywell.config import PiHoleConfig, load_config
 
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
@@ -92,3 +93,14 @@ def test_save_writes_in_the_folder_given(tmp_path: Path) -> None:
     save_config(SavedPiHole("http://pi.hole", "elsewhere", True), directory=directory)
 
     assert load_config(directory=directory).primary == PiHoleConfig("http://pi.hole", "elsewhere", True)
+
+
+def test_save_writes_a_key_pin_in_place_of_verify(config_dir: Path) -> None:
+    pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
+
+    save_config(SavedPiHole("https://192.168.1.2", "primary-password", KeyPin(pin)))
+
+    config = (config_dir / "config.toml").read_text()
+    assert f'key_pin = "{pin}"' in config
+    assert "verify" not in config
+    assert isinstance(load_config().primary.verify, ssl.SSLContext)

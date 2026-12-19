@@ -7,12 +7,14 @@ A primary Pi-hole, and optionally a secondary, are saved in
     config.toml        each Pi-hole's URL and certificate check, in a section
     credentials.toml   each Pi-hole's password, in a section of the same name
 
-`config.toml` has a section per Pi-hole, with both keys. `verify` is `true`,
-`false`, or a CA file to check the certificate against, relative to the folder:
+`config.toml` has a section per Pi-hole, with a `url`, and a `verify` or a
+`key_pin`. `verify` is `true`, `false`, or a CA file to check the certificate
+against, relative to the folder; `key_pin` is the pin of the Pi-hole's key,
+which `gravitywell trust HOST` prints, as `gravitywell.tls.pihole_key` takes:
 
     [primary]
-    url = "https://pi.hole"
-    verify = "ca.pem"
+    url = "https://192.168.1.2"
+    key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 
     [secondary]
     url = "http://pi-2.lan"
