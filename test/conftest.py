@@ -5,10 +5,15 @@ import ssl
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx2
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 # What `serve`'s transport answers PiHoleAuth's logins and logouts with.
 SESSION_BODY = {"session": {"sid": "sid-1"}, "took": 0.003}
@@ -123,7 +128,78 @@ def write_config(config_dir: Path) -> Callable[..., None]:
     return write
 
 
-DATA = Path(__file__).resolve().parent / "data"
+_AUTHORITY = x509.Name(
+    [
+        x509.NameAttribute(NameOID.COMMON_NAME, "ACME Test CA"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "ACME"),
+    ]
+)
+
+
+def _certificate(
+    subject: x509.Name, key: ec.EllipticCurvePrivateKey, issuer: ec.EllipticCurvePrivateKey
+) -> x509.Certificate:
+    # Shaped as FTL makes them (`src/webserver/x509.c`), under a made-up
+    # authority's name: an authority with basicConstraints and no key usage,
+    # which signs a certificate for `pi.hole`.
+    now = datetime.now(UTC)
+    authority = key is issuer
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(_AUTHORITY)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=47))
+        .add_extension(x509.BasicConstraints(ca=authority, path_length=None), critical=authority)
+    )
+    if authority:
+        builder = builder.add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+    else:
+        builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName("pi.hole")]), critical=False)
+        builder = builder.add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer.public_key()), critical=False
+        )
+    return builder.sign(issuer, hashes.SHA256())
+
+
+def _pem(*items: x509.Certificate | ec.EllipticCurvePrivateKey) -> bytes:
+    return b"".join(
+        item.public_bytes(serialization.Encoding.PEM)
+        if isinstance(item, x509.Certificate)
+        else item.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+        for item in items
+    )
+
+
+@pytest.fixture(scope="session")
+def tls_files(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A folder of certificates shaped like a Pi-hole's, made for this run.
+
+    `pihole.pem` is the Pi-hole's chain, its certificate then its authority's
+    (`pihole-ca.pem`), with the key `pihole.key`; `renewed.pem` another
+    certificate for the same key; and `impostor.pem` another key's
+    (`impostor.key`), from another authority.
+    """
+    folder = tmp_path_factory.mktemp("tls")
+    leaf = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "pi.hole")])
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    authority = _certificate(_AUTHORITY, ca_key, ca_key)
+    (folder / "pihole-ca.pem").write_bytes(_pem(authority))
+    (folder / "pihole.pem").write_bytes(_pem(_certificate(leaf, key, ca_key), authority))
+    (folder / "renewed.pem").write_bytes(_pem(_certificate(leaf, key, ca_key), authority))
+    (folder / "pihole.key").write_bytes(_pem(key))
+    other_ca, other_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    (folder / "impostor.pem").write_bytes(
+        _pem(_certificate(leaf, other_key, other_ca), _certificate(_AUTHORITY, other_ca, other_ca))
+    )
+    (folder / "impostor.key").write_bytes(_pem(other_key))
+    return folder
+
+
 # What `tls_server` answers a login, a logout and every other request with.
 TLS_BODIES = {"/api/auth": SESSION_BODY, "*": {"blocking": "enabled", "timer": None, "took": 0.0001}}
 _RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
@@ -202,8 +278,10 @@ def _serve_tls(listener: socket.socket, context: ssl.SSLContext, server: TLSServ
 
 
 @pytest.fixture
-def tls_server() -> Iterator[Callable[[str, str], TLSServer]]:
+def tls_server(tls_files: Path) -> Iterator[Callable[[str, str], TLSServer]]:
     """Start TLS servers on 127.0.0.1: `tls_server("pihole.pem", "pihole.key")`.
+
+    The names are files in `tls_files`.
 
     Each answers a Pi-hole's login and logout, and every other request with a
     blocking status, one request per connection, and records what each
@@ -215,7 +293,7 @@ def tls_server() -> Iterator[Callable[[str, str], TLSServer]]:
 
     def start(certificate: str, key: str) -> TLSServer:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(DATA / certificate, DATA / key)
+        context.load_cert_chain(tls_files / certificate, tls_files / key)
         listener = socket.create_server(("127.0.0.1", 0))
         listener.settimeout(0.1)
         server = TLSServer(listener.getsockname()[1])

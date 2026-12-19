@@ -5,6 +5,7 @@ import ssl
 import subprocess  # noqa: S404 - checks imports in a fresh interpreter
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,11 @@ from typing import Any
 import httpx2
 import pytest
 from click.testing import CliRunner, Result
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding
+from cryptography.x509.oid import NameOID
 
 from gravitywell import PiHole
 from gravitywell._cli import cli
@@ -20,9 +26,19 @@ from gravitywell.models import GravityUpdate, ReplicationReport
 from gravitywell.tls import key_pin
 
 CA_FILE = Path(__file__).parent / "data" / "ca.pem"
-# The Pi-hole's own certificate, shaped like FTL's: see test_tls.py.
-PIHOLE_PEM = (Path(__file__).parent / "data" / "pihole.pem").read_text()
-PIHOLE_DER = ssl.PEM_cert_to_DER_cert(PIHOLE_PEM.split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----")
+
+
+def _pihole_der() -> bytes:
+    # A certificate for `pi.hole`, made for this run: what `trust` fetches.
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "pi.hole")])
+    start, end = datetime(2026, 12, 1, tzinfo=UTC), datetime(2036, 12, 1, tzinfo=UTC)
+    builder = x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+    builder = builder.serial_number(1).not_valid_before(start).not_valid_after(end)
+    return builder.sign(key, hashes.SHA256()).public_bytes(Encoding.DER)
+
+
+PIHOLE_DER = _pihole_der()
 PASSWORD = "app-password"
 SESSION_BODY = {"session": {"sid": "sid-1"}, "took": 0}
 VERSION_BODY = {
