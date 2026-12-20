@@ -315,14 +315,16 @@ Build an MCP server with `api`'s AI tools.
 It registers the tools of the areas named, or of every area, that `access`
 allows. With a `secondary`, it also registers `insights_combined_stats`, in
 the `insights` area, which combines both Pi-holes' statistics, and with
-`Access.DESTRUCTIVE`, `replicate_to_secondary`, in the `replicate` area,
-which copies `api`'s rules, lists and DNS settings to the secondary when
-called. The server closes the clients, logging out, when it stops.
+`Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
+turns blocking on or off on both, and `replicate_to_secondary`, in the
+`replicate` area, which copies `api`'s rules, lists and DNS settings to
+the secondary when called. The server closes the clients, logging out,
+when it stops.
 
 | Argument | Description |
 |---|---|
 | `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with and replicate `api` onto. |
+| `secondary` | A client for a secondary Pi-hole, to combine statistics with, change blocking on, and replicate `api` onto. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
@@ -345,7 +347,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and `replicate_to_secondary`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both` and `replicate_to_secondary`. |
 
 <!-- /api -->
 

@@ -45,6 +45,25 @@ The Pi-hole turns blocking back on by itself when the timer ends. Without `timer
 
 `timer` is the seconds left before a timed change ends, or `None`.
 
+### Pausing both Pi-holes
+
+Devices may use either of two Pi-holes, so to pause blocking for the network, pause both:
+
+<!-- docs_src/blocking/pause_both.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
+
+for config in load_config():  # the primary, then the secondary
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        api.dns.set_blocking(False, timer=300)
+```
+
+From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes).
+
+> [!NOTE]
+> Syncing the Pi-holes never copies blocking, so a pause stays on the Pi-hole you paused.
+
 ## Blocking or allowing a domain
 
 To block a domain that a list misses, or allow one that a list blocks, add a rule:

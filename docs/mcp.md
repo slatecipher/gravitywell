@@ -36,7 +36,10 @@ The password is never an option, since it would show in process listings. The se
 
 With a secondary saved, the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `replicate_to_secondary`, which [copies](connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
+With `--access destructive`, it also adds two tools:
+
+- **`dns_set_blocking_on_both`** turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
+- **`replicate_to_secondary`** [copies](connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
 
 `gravitywell replicate` does the same without a model, such as from cron.
 
@@ -153,7 +156,7 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `clients` | The clients the Pi-hole recognizes, and their groups. |
 | `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
 | `dhcp` | The DHCP server's leases. |
-| `dns` | The blocking status, and switching it. |
+| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_both` with a secondary. |
 | `domains` | Allow and deny rules. |
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
@@ -220,7 +223,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, and to make changes through the primary, then sync when asked.
+- **With a secondary:** to use `insights_combined_stats` for the network, to change blocking on both with `dns_set_blocking_on_both`, and to make changes through the primary, then sync when asked.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 
