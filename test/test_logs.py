@@ -71,3 +71,24 @@ def test_session_ids_are_redacted_in_every_form_ftl_logs_them(serve: Serve) -> N
         'ACCESS: 192.168.1.2 - - "GET /api/stats/summary?full=true&sid=<redacted> HTTP/1.1" 200',
         "setsid failed: Operation not permitted",
     ]
+
+
+def test_csrf_tokens_and_password_hashes_are_redacted_as_ftl_6_9_logs_them(serve: Serve) -> None:
+    # The lines in FTL v6.9's source that hold them, which v6.9.1 dropped.
+    messages = (
+        'API Authentication: FAIL (CSRF token mismatch, received "kG1Wy0p3", expected "Qe7Lx2vN")',
+        "Parsed PHC string: '$BALLOON-SHA256$v=1$s=1024,t=32$c2FsdA==$aGFzaA=='",
+        "   -> Salt: 'c2FsdA=='",
+        "   -> Hash: 'aGFzaA=='",
+        "   -> s_cost: 1024",
+    )
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(log_body(*messages, prio="DEBUG_API"))) as api:
+        log = api.logs.ftl().log
+
+    assert [line.message for line in log] == [
+        'API Authentication: FAIL (CSRF token mismatch, received "<redacted>", expected "<redacted>")',
+        "Parsed PHC string: '<redacted>'",
+        "   -> Salt: '<redacted>'",
+        "   -> Hash: '<redacted>'",
+        "   -> s_cost: 1024",
+    ]

@@ -32,6 +32,8 @@ PRIMARY = {
         "dnssec": True,
         "interface": "eth0",
         "reply.host.IPv4": "192.168.1.2",
+        # FTL 6.9 and older write a timed pause here.
+        "blocking.active": False,
     },
     "resolver": {"networkNames": True},
     "database": {"maxDBdays": 91},
@@ -43,6 +45,7 @@ SECONDARY = {
         "dnssec": True,
         "interface": "wlan0",
         "reply.host.IPv4": "192.168.1.3",
+        "blocking.active": True,
     },
     "resolver": {"networkNames": True},
     "database": {"maxDBdays": 91},
@@ -217,6 +220,13 @@ def test_replicate_leaves_the_secondarys_own_machine_settings() -> None:
     assert "interface" not in config["dns"]
     assert "reply" not in config["dns"]
     assert report.skipped == []
+
+
+def test_replicate_leaves_the_secondary_blocking_when_the_primary_is_paused() -> None:
+    report, _, to_secondary = run()
+
+    assert "blocking" not in patched(to_secondary)["config"]["dns"]
+    assert "dns.blocking.active" not in report.changed
 
 
 @pytest.mark.parametrize(

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `replicate()` and `gravitywell replicate` no longer copy whether the primary is blocking, `dns.blocking.active`. FTL 6.9 and older write a timed pause there, so replicating while the primary was paused turned the secondary's blocking off for good.
+
+### Security
+
+- The log methods and tools redact CSRF tokens and password hashes, as well as session IDs. With `debug.api` on, FTL 6.9 and older log them, so a model could read the hash and its salt and try to guess the password. FTL 6.9.1 no longer logs them.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

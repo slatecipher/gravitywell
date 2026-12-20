@@ -131,7 +131,7 @@ Other providers take the same three fields, wrapped their own way. OpenAI's Resp
 
 gravitywell keeps the riskiest parts of the Pi-hole's API away from models, whatever tools you hand them:
 
-- **Credentials.** No tool returns a session ID: gravitywell doesn't wrap the endpoints that do, and logs show `<redacted>`.
+- **Credentials.** No tool returns a session ID or a password hash: gravitywell doesn't wrap the endpoints that do, and logs show `<redacted>`.
 - **Backups.** A backup holds the password hashes, and a restore overwrites everything, so they're Python methods, not tools.
 - **Settings that could lock you out,** such as the web server's and the passwords. See [Changing other settings](settings.md#changing-other-settings).
 - **The Default group.** gravitywell refuses to delete it, since Pi-hole would re-create it empty.

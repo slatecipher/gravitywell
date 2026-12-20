@@ -89,7 +89,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 - **`next_id=`:** only the lines written since the call that returned it.
 
 > [!NOTE]
-> With `debug.api` on, FTL logs each request's session ID. gravitywell replaces each with `<redacted>`, so a log never hands a session to a script or a model.
+> With `debug.api` on, FTL logs each request's session ID. FTL 6.9 and older also log CSRF tokens and the password hash. gravitywell replaces each with `<redacted>`, so a log never hands a session or a hash to a script or a model.
 
 ## Running maintenance actions
 
