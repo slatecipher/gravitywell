@@ -308,8 +308,8 @@ async def test_the_blocking_tool_for_both_changes_each_pi_hole_the_same_way() ->
     ]
     assert result.structured_content == {
         "piholes": [
-            {"pihole": "primary", "blocking": "disabled", "timer": 300.0},
-            {"pihole": "secondary", "blocking": "disabled", "timer": 300.0},
+            {"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
+            {"pihole": "secondary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
         ],
         "failed": [],
     }
@@ -323,7 +323,7 @@ async def test_the_blocking_tool_for_both_still_changes_one_when_the_other_fails
 
     assert len(changes) == 2
     assert result.structured_content == {
-        "piholes": [{"pihole": "primary", "blocking": "disabled", "timer": 300.0}],
+        "piholes": [{"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001}],
         "failed": [{"pihole": "secondary", "error": "It answered with an error (500)."}],
     }
 

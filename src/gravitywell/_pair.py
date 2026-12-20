@@ -107,7 +107,7 @@ class PiHolePair(AsyncToolSet):
         for role in _ROLES:
             reply = replies[role]
             if isinstance(reply, BlockingResponse):
-                result.piholes.append(PiHoleBlocking(pihole=role, blocking=reply.blocking, timer=reply.timer))
+                result.piholes.append(PiHoleBlocking(pihole=role, **reply.model_dump()))
             else:
                 result.failed.append(BlockingFailure(pihole=role, error=f"It {reason(reply)}."))
         return result

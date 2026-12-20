@@ -21,14 +21,10 @@ class BlockingResponse(BaseResponse):
 _ROLE = "The Pi-hole: `primary` or `secondary`."
 
 
-class PiHoleBlocking(BaseModel):
+class PiHoleBlocking(BlockingResponse):
     """One Pi-hole's blocking status after the change."""
 
     pihole: Literal["primary", "secondary"] = Field(description=_ROLE)
-    blocking: BlockingStatus = Field(description=BLOCKING_STATUS)
-    timer: float | None = Field(
-        description="Seconds until the status switches back on its own, or `null` if the status is permanent."
-    )
 
 
 class BlockingFailure(BaseModel):
