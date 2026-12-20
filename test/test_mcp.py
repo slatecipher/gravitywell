@@ -243,6 +243,104 @@ async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
     assert str(raised.value) == message
 
 
+BLOCKING_PATH = "/api/dns/blocking"
+PAUSED = {"blocking": "disabled", "timer": 300.0, "took": 0.0001}
+
+
+def blocking_transport(answer: httpx2.Response | None, changes: list[tuple[str, bytes]]) -> httpx2.MockTransport:
+    """Answer logins, and a blocking change with `answer`, or `PAUSED`."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/auth":
+            return httpx2.Response(200, json={"session": {"sid": "sid-1"}, "took": 0.003})
+        if request.url.path == BLOCKING_PATH:
+            changes.append((request.url.host, request.content))
+        return answer if answer is not None else httpx2.Response(200, json=PAUSED)
+
+    return httpx2.MockTransport(handler)
+
+
+def blocking_pair(
+    primary: httpx2.Response | None = None, secondary: httpx2.Response | None = None
+) -> tuple[FastMCP, list[tuple[str, bytes]]]:
+    changes: list[tuple[str, bytes]] = []
+    server = create_server(
+        pi_hole(transport=blocking_transport(primary, changes)),
+        secondary=pi_hole(SECONDARY_URL, blocking_transport(secondary, changes)),
+        access=Access.DESTRUCTIVE,
+    )
+    return server, changes
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("secondary", "access", "areas", "served_"),
+    [
+        pytest.param(True, Access.DESTRUCTIVE, None, True, id="secondary and destructive access"),
+        pytest.param(True, Access.DESTRUCTIVE, ["dns"], True, id="its area chosen"),
+        pytest.param(False, Access.DESTRUCTIVE, None, False, id="no secondary"),
+        pytest.param(True, Access.WRITE, None, False, id="write access"),
+    ],
+)
+async def test_the_blocking_tool_for_both_needs_a_secondary_and_destructive_access(
+    secondary: bool, access: Access, areas: list[str] | None, served_: bool
+) -> None:
+    server = create_server(
+        pi_hole(), secondary=pi_hole(SECONDARY_URL) if secondary else None, areas=areas, access=access
+    )
+    tools = await served(server)
+
+    assert ("dns_set_blocking_on_both" in tools) is served_
+    assert ("dns_set_blocking_on_both" in (server.instructions or "")) is served_
+    if served_:
+        assert tools["dns_set_blocking_on_both"] == (False, True)
+
+
+@pytest.mark.anyio
+async def test_the_blocking_tool_for_both_changes_each_pi_hole_the_same_way() -> None:
+    server, changes = blocking_pair()
+    async with Client(server) as client:
+        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False, "timer": 300})
+
+    assert sorted(changes) == [
+        ("pi.hole", b'{"blocking":false,"timer":300.0}'),
+        ("secondary.lan", b'{"blocking":false,"timer":300.0}'),
+    ]
+    assert result.structured_content == {
+        "piholes": [
+            {"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
+            {"pihole": "secondary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
+        ],
+        "failed": [],
+    }
+
+
+@pytest.mark.anyio
+async def test_the_blocking_tool_for_both_still_changes_one_when_the_other_fails() -> None:
+    server, changes = blocking_pair(secondary=httpx2.Response(500))
+    async with Client(server) as client:
+        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False})
+
+    assert len(changes) == 2
+    assert result.structured_content == {
+        "piholes": [{"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001}],
+        "failed": [{"pihole": "secondary", "error": "It answered with an error (500)."}],
+    }
+
+
+@pytest.mark.anyio
+async def test_the_blocking_tool_for_both_says_why_when_neither_changes_without_a_url() -> None:
+    server, _ = blocking_pair(primary=httpx2.Response(500), secondary=httpx2.Response(503))
+    async with Client(server) as client:
+        with pytest.raises(ToolError) as raised:
+            await client.call_tool("dns_set_blocking_on_both", {"blocking": True})
+
+    assert str(raised.value) == (
+        "Neither Pi-hole changed: the primary answered with an error (500), and the secondary answered with an "
+        "error (503)."
+    )
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     ("secondary", "areas", "combines"),

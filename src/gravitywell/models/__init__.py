@@ -52,7 +52,7 @@ from gravitywell.models._config import (
     UpstreamServersResponse,
 )
 from gravitywell.models._dhcp import DhcpLease, DhcpLeasesResponse
-from gravitywell.models._dns import BlockingResponse
+from gravitywell.models._dns import BlockingFailure, BlockingResponse, BothBlocking, PiHoleBlocking
 from gravitywell.models._domains import (
     ChangedDomainsResponse,
     DomainRule,
@@ -206,7 +206,10 @@ __all__ = [
     "ProcessedItems",
     "ProcessingError",
     # gravitywell.models._dns
+    "BlockingFailure",
     "BlockingResponse",
+    "BothBlocking",
+    "PiHoleBlocking",
     # gravitywell.models._clients
     "ChangedClientsResponse",
     "ClientKey",

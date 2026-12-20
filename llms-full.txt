@@ -70,7 +70,7 @@ Beyond the example, in the order a script grows, each explained in one section o
 - [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes): `gravitywell setup`, then `load_config()`
 - [Pinning a certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key): `gravitywell trust`, and `trust --save` after a renewal
 - [Reading the password at each login](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#reading-the-password-at-each-login): `PiHoleAuth(function)`
-- [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking): `api.dns.set_blocking(False, timer=300)`
+- [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking): `api.dns.set_blocking(False, timer=300)`, on each Pi-hole of two
 - [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices): groups and clients
 - [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings): `api.config.settings()` and `update()`, within an allowlist
 - [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log): filters, `*` wildcards, and paging with `cursor`
@@ -561,6 +561,24 @@ The Pi-hole turns blocking back on by itself when the timer ends. Without `timer
 - **`unknown`:** the DNS server is starting.
 
 `timer` is the seconds left before a timed change ends, or `None`.
+
+### Pausing both Pi-holes
+
+Devices may use either of two Pi-holes, so to pause blocking for the network, pause both:
+
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_config
+
+for config in load_config():  # the primary, then the secondary
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        api.dns.set_blocking(False, timer=300)
+```
+
+From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+
+> [!NOTE]
+> Syncing the Pi-holes never copies blocking, so a pause stays on the Pi-hole you paused.
 
 ## Blocking or allowing a domain
 
@@ -1688,7 +1706,10 @@ The password is never an option, since it would show in process listings. The se
 
 With a secondary saved, the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `replicate_to_secondary`, which [copies](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
+With `--access destructive`, it also adds two tools:
+
+- **`dns_set_blocking_on_both`** turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
+- **`replicate_to_secondary`** [copies](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
 
 `gravitywell replicate` does the same without a model, such as from cron.
 
@@ -1805,7 +1826,7 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `clients` | The clients the Pi-hole recognizes, and their groups. |
 | `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
 | `dhcp` | The DHCP server's leases. |
-| `dns` | The blocking status, and switching it. |
+| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_both` with a secondary. |
 | `domains` | Allow and deny rules. |
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
@@ -1872,7 +1893,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, and to make changes through the primary, then sync when asked.
+- **With a secondary:** to use `insights_combined_stats` for the network, to change blocking on both with `dns_set_blocking_on_both`, and to make changes through the primary, then sync when asked.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 
@@ -2368,14 +2389,16 @@ Build an MCP server with `api`'s AI tools.
 It registers the tools of the areas named, or of every area, that `access`
 allows. With a `secondary`, it also registers `insights_combined_stats`, in
 the `insights` area, which combines both Pi-holes' statistics, and with
-`Access.DESTRUCTIVE`, `replicate_to_secondary`, in the `replicate` area,
-which copies `api`'s rules, lists and DNS settings to the secondary when
-called. The server closes the clients, logging out, when it stops.
+`Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
+turns blocking on or off on both, and `replicate_to_secondary`, in the
+`replicate` area, which copies `api`'s rules, lists and DNS settings to
+the secondary when called. The server closes the clients, logging out,
+when it stops.
 
 | Argument | Description |
 |---|---|
 | `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with and replicate `api` onto. |
+| `secondary` | A client for a secondary Pi-hole, to combine statistics with, change blocking on, and replicate `api` onto. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
@@ -2394,7 +2417,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and `replicate_to_secondary`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both` and `replicate_to_secondary`. |
 
 ## Command line
 

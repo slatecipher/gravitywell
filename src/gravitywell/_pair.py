@@ -6,15 +6,30 @@ holds both clients. The MCP server serves them with a secondary:
     tools = list_tools(api) + list_tools(PiHolePair(api, secondary))
 """
 
+from typing import Annotated, Literal
+
+import anyio
 from clientx.tools import AsyncToolSet, ToolError, tool
 from httpx2 import HTTPStatusError, RequestError
+from pydantic import Field
 
 from gravitywell._client import AsyncPiHole
 from gravitywell._combine import acombine_stats, reason
 from gravitywell._replicate import areplicate
-from gravitywell.models import CombinedStats, ReplicationReport
+from gravitywell.models import (
+    BlockingFailure,
+    BlockingResponse,
+    BothBlocking,
+    CombinedStats,
+    PiHoleBlocking,
+    ReplicationReport,
+)
 
 _COMBINED = "insights_combined_stats"
+_BLOCKING = "dns_set_blocking_on_both"
+
+type _Role = Literal["primary", "secondary"]
+_ROLES: tuple[_Role, _Role] = ("primary", "secondary")
 _REPLICATE = "replicate_to_secondary"
 
 
@@ -48,6 +63,54 @@ class PiHolePair(AsyncToolSet):
         except (HTTPStatusError, RequestError) as error:
             # Raised only when neither answered: the primary's error.
             raise ToolError(f"Neither Pi-hole answered: the primary {reason(error)}.", tool=_COMBINED) from error
+
+    @tool(destructive=True, idempotent=True, tags=["dns"])
+    async def dns_set_blocking_on_both(
+        self, blocking: bool, timer: Annotated[float | None, Field(gt=0)] = None
+    ) -> BothBlocking:
+        """Turn blocking of ads and trackers on or off on both Pi-holes at once.
+
+        Use it, rather than `dns_set_blocking`, when the user wants blocking
+        changed for the whole network, such as pausing it everywhere: devices
+        may use either Pi-hole, so changing only this one leaves blocking on
+        for those that use the secondary. Both get the same change at the same
+        time, and with `timer`, both switch back on their own when it ends;
+        without it, the change is permanent and cancels any running timer. A
+        Pi-hole that doesn't answer is in `failed`, keeping its status, and
+        the other is still changed.
+
+        Args:
+            blocking: `true` to block ads and trackers, `false` to let every
+                domain through.
+            timer: Seconds until both switch back to the opposite status, more
+                than 0, such as `300` for five minutes. Leave it out for a
+                permanent change.
+        """
+        replies: dict[_Role, BlockingResponse | HTTPStatusError | RequestError] = {}
+
+        async def change(role: _Role, api: AsyncPiHole) -> None:
+            try:
+                replies[role] = await api.dns.set_blocking(blocking, timer)
+            except (HTTPStatusError, RequestError) as error:
+                replies[role] = error
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(change, "primary", self.primary)
+            group.start_soon(change, "secondary", self.secondary)
+        primary, secondary = replies["primary"], replies["secondary"]
+        if not isinstance(primary, BlockingResponse) and not isinstance(secondary, BlockingResponse):
+            raise ToolError(
+                f"Neither Pi-hole changed: the primary {reason(primary)}, and the secondary {reason(secondary)}.",
+                tool=_BLOCKING,
+            ) from primary
+        result = BothBlocking(piholes=[], failed=[])
+        for role in _ROLES:
+            reply = replies[role]
+            if isinstance(reply, BlockingResponse):
+                result.piholes.append(PiHoleBlocking(pihole=role, **reply.model_dump()))
+            else:
+                result.failed.append(BlockingFailure(pihole=role, error=f"It {reason(reply)}."))
+        return result
 
     @tool(destructive=True, idempotent=True, tags=["replicate"])
     async def replicate_to_secondary(self, update_gravity: bool = True) -> ReplicationReport:
