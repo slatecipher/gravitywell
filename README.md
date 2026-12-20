@@ -114,7 +114,7 @@ The [guide](https://github.com/slatecipher/gravitywell/blob/mainline/docs/README
 
 ## Compatibility
 
-gravitywell supports Pi-hole v6, on Python 3.12 and newer. It was modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9, which `gravitywell.PIHOLE_VERSIONS` records. [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md) covers newer releases, and what gravitywell leaves out.
+gravitywell supports Pi-hole v6, on Python 3.12 and newer. It was modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1, which `gravitywell.PIHOLE_VERSIONS` records. [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md) covers newer releases, and what gravitywell leaves out.
 
 ## Project status
 

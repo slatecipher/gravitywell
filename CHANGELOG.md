@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `dns_set_blocking_on_both`, an MCP tool that turns blocking on or off on both Pi-holes at once, with the same timer, such as to pause blocking for the network. The server serves it with a secondary and `--access destructive`. If one Pi-hole doesn't answer, it still changes the other, and says which failed.
 
+### Changed
+
+- Modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1, which `PIHOLE_VERSIONS` records. The release changes no endpoint gravitywell wraps. From FTL 6.9.1, restarting FTL ends a timed blocking change, which `api.dns.set_blocking()` and the guide now say.
+
 ### Fixed
 
 - `replicate()` and `gravitywell replicate` no longer copy whether the primary is blocking, `dns.blocking.active`. FTL 6.9 and older write a timed pause there, so replicating while the primary was paused turned the secondary's blocking off for good.

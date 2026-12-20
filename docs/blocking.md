@@ -45,6 +45,9 @@ The Pi-hole turns blocking back on by itself when the timer ends. Without `timer
 
 `timer` is the seconds left before a timed change ends, or `None`.
 
+> [!NOTE]
+> From FTL 6.9.1, a timed change lives in memory only, so restarting FTL ends it. While it runs, the `dns.blocking.active` setting keeps its stored value. `api.dns.blocking()` shows the status in effect.
+
 ### Pausing both Pi-holes
 
 Devices may use either of two Pi-holes, so to pause blocking for the network, pause both:

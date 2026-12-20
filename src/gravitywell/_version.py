@@ -6,7 +6,7 @@ from typing import Final, Literal
 __version__ = version("gravitywell")
 
 PIHOLE_VERSIONS: Final[Mapping[Literal["core", "web", "ftl"], str]] = MappingProxyType(
-    {"core": "v6.6", "web": "v6.6.1", "ftl": "v6.9"}
+    {"core": "v6.7", "web": "v6.6.2", "ftl": "v6.9.1"}
 )
 """The Pi-hole release gravitywell was modeled on and tested against.
 
