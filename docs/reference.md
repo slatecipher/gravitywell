@@ -149,7 +149,7 @@ Returns the combined statistics, and each Pi-hole's own.
 
 | Name | What it is |
 |---|---|
-| `PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component, such as `{"core": "v6.6", "web": "v6.6.1", "ftl": "v6.9"}`. See [Pi-hole compatibility](compatibility.md). |
+| `PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component, such as `{"core": "v6.7", "web": "v6.6.2", "ftl": "v6.9.1"}`. See [Pi-hole compatibility](compatibility.md). |
 | `__version__` | gravitywell's version, such as `0.9.0`. |
 
 ## Models

@@ -25,7 +25,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
     - `load_config()` takes no name, and there's no `load_configs()`.
     - The command is `gravitywell mcp`, and `--env` goes before it: `gravitywell --env mcp`. There's no `gravitywell-mcp`, `--url`, `--verify`, `--allow-writes` or `--transport`.
 
-gravitywell supports Pi-hole v6 only. It was modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9, which `gravitywell.PIHOLE_VERSIONS` records.
+gravitywell supports Pi-hole v6 only. It was modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1, which `gravitywell.PIHOLE_VERSIONS` records.
 
 A complete script:
 
@@ -561,6 +561,9 @@ The Pi-hole turns blocking back on by itself when the timer ends. Without `timer
 - **`unknown`:** the DNS server is starting.
 
 `timer` is the seconds left before a timed change ends, or `None`.
+
+> [!NOTE]
+> From FTL 6.9.1, a timed change lives in memory only, so restarting FTL ends it. While it runs, the `dns.blocking.active` setting keeps its stored value. `api.dns.blocking()` shows the status in effect.
 
 ### Pausing both Pi-holes
 
@@ -2249,7 +2252,7 @@ Returns the combined statistics, and each Pi-hole's own.
 
 | Name | What it is |
 |---|---|
-| `PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component, such as `{"core": "v6.6", "web": "v6.6.1", "ftl": "v6.9"}`. See [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md). |
+| `PIHOLE_VERSIONS` | The Pi-hole release gravitywell was modeled on and tested against, by component, such as `{"core": "v6.7", "web": "v6.6.2", "ftl": "v6.9.1"}`. See [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md). |
 | `__version__` | gravitywell's version, such as `0.9.0`. |
 
 ## Models
@@ -2687,7 +2690,7 @@ gravitywell works with **Pi-hole v6** and its REST API. Pi-hole v5 and older had
 
 ## The release it's modeled on
 
-gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
+gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
 
 ```python
 import os
@@ -2696,7 +2699,7 @@ from gravitywell import PIHOLE_VERSIONS, PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
     ftl = api.info.version().version.ftl.local.version
-    tested = PIHOLE_VERSIONS["ftl"]  # v6.9
+    tested = PIHOLE_VERSIONS["ftl"]  # v6.9.1
     if ftl != tested:
         print(f"This Pi-hole runs FTL {ftl}; gravitywell was tested against FTL {tested}.")
 ```

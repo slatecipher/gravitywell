@@ -37,8 +37,9 @@ class Dns(Resource, prefix="/dns", tags=["dns"]):
         for DNS. With `timer`, the Pi-hole switches back on its own after that
         many seconds, such as `blocking=false, timer=300` to pause blocking
         for five minutes; without it, the change is permanent and cancels any
-        running timer. Returns the new status. A Pi-hole whose DNS server
-        isn't running answers with an error instead.
+        running timer. A restart of FTL ends a timed change, from FTL 6.9.1 on.
+        Returns the new status. A Pi-hole whose DNS server isn't running
+        answers with an error instead.
 
         Args:
             blocking: `true` to block ads and trackers, `false` to let every
@@ -75,8 +76,9 @@ class AsyncDns(AsyncResource, prefix="/dns", tags=["dns"]):
         for DNS. With `timer`, the Pi-hole switches back on its own after that
         many seconds, such as `blocking=false, timer=300` to pause blocking
         for five minutes; without it, the change is permanent and cancels any
-        running timer. Returns the new status. A Pi-hole whose DNS server
-        isn't running answers with an error instead.
+        running timer. A restart of FTL ends a timed change, from FTL 6.9.1 on.
+        Returns the new status. A Pi-hole whose DNS server isn't running
+        answers with an error instead.
 
         Args:
             blocking: `true` to block ads and trackers, `false` to let every

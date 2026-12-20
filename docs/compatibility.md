@@ -4,7 +4,7 @@ gravitywell works with **Pi-hole v6** and its REST API. Pi-hole v5 and older had
 
 ## The release it's modeled on
 
-gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.6, web v6.6.1 and FTL v6.9. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
+gravitywell's endpoints were modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1. To compare a Pi-hole with them, read `gravitywell.PIHOLE_VERSIONS`:
 
 <!-- docs_src/compatibility/versions.py -->
 ```python
@@ -14,7 +14,7 @@ from gravitywell import PIHOLE_VERSIONS, PiHole, PiHoleAuth
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
     ftl = api.info.version().version.ftl.local.version
-    tested = PIHOLE_VERSIONS["ftl"]  # v6.9
+    tested = PIHOLE_VERSIONS["ftl"]  # v6.9.1
     if ftl != tested:
         print(f"This Pi-hole runs FTL {ftl}; gravitywell was tested against FTL {tested}.")
 ```
