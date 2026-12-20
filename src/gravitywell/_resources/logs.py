@@ -1,9 +1,11 @@
 """The log endpoints, under `/logs`.
 
-FTL's logs can hold session IDs: with `debug.api` on, it logs `Read
-sid="..."` for each request, and `sid = ...` after a database error. The
-methods redact them (`_SESSION_ID`), so a log never hands a model a session.
-When FTL changes, check its new log lines for one.
+FTL's logs can hold secrets. With `debug.api` on, FTL 6.9 and older log the
+session ID of each request, the expected CSRF token of a failed request, and
+the password hash and its salt at each login. Any release logs `sid = ...`
+after a database error. The methods redact each (`_SECRETS`), so a log never
+hands a model a session or a hash to guess the password from. When FTL
+changes, check its new log lines for one.
 """
 
 import re
@@ -20,16 +22,31 @@ _LogName = Literal["dnsmasq", "ftl", "webserver"]
 _NextId = Annotated[int | None, Field(ge=0)]
 _Lines = Annotated[int | None, Field(ge=1)]
 
-# A session ID in a log line. With the `debug.api` setting on, FTL logs
-# `Read sid="..."` for each request, and requests' query strings, where some
-# clients send `sid=...`; after a database error, it logs `sid = ...`.
-_SESSION_ID = re.compile(r'\b(sid\s*=\s*"?)[^\s"&;]+', re.IGNORECASE)
+# The secrets in log lines, each after its first group, as FTL 6.9 logs them
+# with the `debug.api` setting on.
+_SECRETS = (
+    # `Read sid="..."` for each request, and requests' query strings, where
+    # some clients send `sid=...`; after a database error, `sid = ...`.
+    re.compile(r'\b(sid\s*=\s*"?)[^\s"&;]+', re.IGNORECASE),
+    # A failed request's CSRF token, and the one its session expects:
+    # `API Authentication: FAIL (..., received "...", expected "...")`.
+    re.compile(r'(\b(?:received|expected) ")[^"]*'),
+    # The password hash at each login: `Parsed PHC string: '$BALLOON...'`,
+    # then `   -> Salt: '...'` and `   -> Hash: '...'`.
+    re.compile(r"((?:Parsed PHC string|-> Salt|-> Hash): ')[^']*"),
+)
+
+
+def _redact(message: str) -> str:
+    for secret in _SECRETS:
+        message = secret.sub(r"\1<redacted>", message)
+    return message
 
 
 def _clean(response: LogResponse, lines: int | None) -> LogResponse:
-    """Keep the newest `lines` lines, with their session IDs redacted."""
+    """Keep the newest `lines` lines, with their secrets redacted."""
     kept = response.log if lines is None else response.log[max(len(response.log) - lines, 0) :]
-    redacted = [line.model_copy(update={"message": _SESSION_ID.sub(r"\1<redacted>", line.message)}) for line in kept]
+    redacted = [line.model_copy(update={"message": _redact(line.message)}) for line in kept]
     return response.model_copy(update={"log": redacted})
 
 
@@ -37,7 +54,7 @@ class Logs(Resource, prefix="/logs", tags=["logs"]):
     """The logs of the Pi-hole's DNS resolver, FTL and web server."""
 
     # The raw request for the methods below, which keep the newest lines and
-    # redact session IDs. ClientX leaves private names out of AI tools.
+    # redact secrets. ClientX leaves private names out of AI tools.
     @method.get("/{name}")
     def _log(self, name: _LogName, next_id: Annotated[int | None, Query(alias="nextID")] = None) -> LogResponse: ...
 
@@ -68,8 +85,9 @@ class Logs(Resource, prefix="/logs", tags=["logs"]):
         It logs FTL's startup, gravity and database work, and its warnings and
         errors, each with a priority. Use it to find out why something failed;
         the diagnosis messages sum up the problems Pi-hole found. Pi-hole keeps
-        the last 512 lines. Session IDs, which FTL logs when its `debug.api`
-        setting is on, read as `<redacted>`. It changes nothing.
+        the last 512 lines. Session IDs, CSRF tokens and password hashes,
+        which FTL logs when its `debug.api` setting is on, read as
+        `<redacted>`. It changes nothing.
 
         Args:
             next_id: `next_id` from an earlier call, to get only the lines
@@ -106,7 +124,7 @@ class AsyncLogs(AsyncResource, prefix="/logs", tags=["logs"]):
     """The logs of the Pi-hole's DNS resolver, FTL and web server."""
 
     # The raw request for the methods below, which keep the newest lines and
-    # redact session IDs. ClientX leaves private names out of AI tools.
+    # redact secrets. ClientX leaves private names out of AI tools.
     @method.get("/{name}")
     async def _log(
         self, name: _LogName, next_id: Annotated[int | None, Query(alias="nextID")] = None
@@ -139,8 +157,9 @@ class AsyncLogs(AsyncResource, prefix="/logs", tags=["logs"]):
         It logs FTL's startup, gravity and database work, and its warnings and
         errors, each with a priority. Use it to find out why something failed;
         the diagnosis messages sum up the problems Pi-hole found. Pi-hole keeps
-        the last 512 lines. Session IDs, which FTL logs when its `debug.api`
-        setting is on, read as `<redacted>`. It changes nothing.
+        the last 512 lines. Session IDs, CSRF tokens and password hashes,
+        which FTL logs when its `debug.api` setting is on, read as
+        `<redacted>`. It changes nothing.
 
         Args:
             next_id: `next_id` from an earlier call, to get only the lines

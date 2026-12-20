@@ -285,6 +285,7 @@ The secondary keeps:
 - **Its DHCP, NTP and other settings.**
 - **The settings that describe its own machine.**
   - Settings: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply`, `dns.hostRecord`.
+- **Whether it's blocking,** `dns.blocking.active`, so pausing the primary never pauses the secondary.
 - **Each setting an environment variable sets on it,** such as an `FTLCONF_` variable in Docker. The API can't change those, so the report lists them in `skipped`.
 
 ### What to expect
@@ -1146,7 +1147,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 - **`next_id=`:** only the lines written since the call that returned it.
 
 > [!NOTE]
-> With `debug.api` on, FTL logs each request's session ID. gravitywell replaces each with `<redacted>`, so a log never hands a session to a script or a model.
+> With `debug.api` on, FTL logs each request's session ID. FTL 6.9 and older also log CSRF tokens and the password hash. gravitywell replaces each with `<redacted>`, so a log never hands a session or a hash to a script or a model.
 
 ## Running maintenance actions
 
@@ -1638,7 +1639,7 @@ Other providers take the same three fields, wrapped their own way. OpenAI's Resp
 
 gravitywell keeps the riskiest parts of the Pi-hole's API away from models, whatever tools you hand them:
 
-- **Credentials.** No tool returns a session ID: gravitywell doesn't wrap the endpoints that do, and logs show `<redacted>`.
+- **Credentials.** No tool returns a session ID or a password hash: gravitywell doesn't wrap the endpoints that do, and logs show `<redacted>`.
 - **Backups.** A backup holds the password hashes, and a restore overwrites everything, so they're Python methods, not tools.
 - **Settings that could lock you out,** such as the web server's and the passwords. See [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings).
 - **The Default group.** gravitywell refuses to delete it, since Pi-hole would re-create it empty.
@@ -2173,7 +2174,8 @@ primary's `dns`, `resolver` and `database` settings, such as local DNS
 records and upstreams, in one change. The secondary keeps its passwords, web
 server, DHCP and NTP settings, the settings of its own machine
 (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
-`dns.hostRecord`), and those an environment variable sets on it.
+`dns.hostRecord`), whether it's blocking (`dns.blocking.active`), and
+those an environment variable sets on it.
 
 It never changes the primary, and reads both Pi-holes before it changes
 the secondary, so a failed read leaves the secondary as it was. The
@@ -2615,7 +2617,7 @@ The Pi-hole's state in one call, as the PADD dashboard shows it. See [Taking a q
 
 ## Logs: `api.logs`
 
-The newest lines of the DNS resolver's, FTL's and the web server's logs, with session IDs redacted. See [Following a log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#following-a-log).
+The newest lines of the DNS resolver's, FTL's and the web server's logs, with session IDs, CSRF tokens and password hashes redacted. See [Following a log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#following-a-log).
 
 | Method | Pi-hole endpoint | AI tool |
 |---|---|---|

@@ -28,8 +28,11 @@ from gravitywell.models import (
 # `webserver` (its passwords, port and TLS), `dhcp`, `ntp`, `files`, `misc`
 # and `debug`, and any topic a newer FTL adds, until it's added here.
 _TOPICS = ("dns", "resolver", "database")
-# The settings in those topics that describe the secondary's own machine.
-_OWN = ("dns.interface", "dns.listeningMode", "dns.port", "dns.reply", "dns.hostRecord")
+# The settings in those topics that stay the secondary's own: those that
+# describe its machine, and whether it's blocking, which is its state rather
+# than a setting. FTL 6.9 and older write a timed pause there, so copying it
+# would leave the secondary's blocking off for good.
+_OWN = ("dns.interface", "dns.listeningMode", "dns.port", "dns.reply", "dns.hostRecord", "dns.blocking.active")
 # The gravity tables only: the settings are copied key by key instead.
 _PARTS = RestoreParts(config=False, dhcp_leases=False)
 # FTL restarts about 2 seconds after it answers a restore, and is down for
@@ -123,7 +126,8 @@ def replicate(primary: PiHole, secondary: PiHole, *, update_gravity: bool = True
     records and upstreams, in one change. The secondary keeps its passwords, web
     server, DHCP and NTP settings, the settings of its own machine
     (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
-    `dns.hostRecord`), and those an environment variable sets on it.
+    `dns.hostRecord`), whether it's blocking (`dns.blocking.active`), and
+    those an environment variable sets on it.
 
     It never changes the primary, and reads both Pi-holes before it changes
     the secondary, so a failed read leaves the secondary as it was. The

@@ -89,7 +89,8 @@ primary's `dns`, `resolver` and `database` settings, such as local DNS
 records and upstreams, in one change. The secondary keeps its passwords, web
 server, DHCP and NTP settings, the settings of its own machine
 (`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
-`dns.hostRecord`), and those an environment variable sets on it.
+`dns.hostRecord`), whether it's blocking (`dns.blocking.active`), and
+those an environment variable sets on it.
 
 It never changes the primary, and reads both Pi-holes before it changes
 the secondary, so a failed read leaves the secondary as it was. The
@@ -569,7 +570,7 @@ The Pi-hole's state in one call, as the PADD dashboard shows it. See [Taking a q
 
 ## Logs: `api.logs`
 
-The newest lines of the DNS resolver's, FTL's and the web server's logs, with session IDs redacted. See [Following a log](maintenance.md#following-a-log).
+The newest lines of the DNS resolver's, FTL's and the web server's logs, with session IDs, CSRF tokens and password hashes redacted. See [Following a log](maintenance.md#following-a-log).
 
 | Method | Pi-hole endpoint | AI tool |
 |---|---|---|

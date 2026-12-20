@@ -180,6 +180,7 @@ The secondary keeps:
 - **Its DHCP, NTP and other settings.**
 - **The settings that describe its own machine.**
   - Settings: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply`, `dns.hostRecord`.
+- **Whether it's blocking,** `dns.blocking.active`, so pausing the primary never pauses the secondary.
 - **Each setting an environment variable sets on it,** such as an `FTLCONF_` variable in Docker. The API can't change those, so the report lists them in `skipped`.
 
 ### What to expect
