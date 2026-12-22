@@ -57,7 +57,7 @@ Read ClientX from its public repo, as an outside user would: its [`llms.txt`](ht
 
 - Write each sync endpoint and its async twin in the same change.
 - Tag each resource class, nested ones too, with its area, the name it's mounted as: `tags=["stats"]`. `--areas` keeps a tool by it, and `test_mcp.py` holds every tool to exactly one.
-- Resource prefixes are relative to `/api`, and absolute when nested: `HistoryDatabase(prefix="/history/database")` on `History(prefix="/history")`. ClientX #178 proposes relative prefixes.
+- Resource prefixes are relative to `/api`, and absolute when nested: `HistoryDatabase(prefix="/history/database")` on `History(prefix="/history")`.
 - An endpoint returns a model of its whole body, named `<Endpoint>Response`, extending `BaseResponse`, which holds `took`. No `decoder=` unwraps an envelope, which would drop siblings such as `processed`. Model only the fields used.
 - The one text body, a gravity update's output, goes through a `decoder=` into `GravityUpdate`, which has no `took` and so no `Response` suffix.
 - Set `tool_options=ToolOptions(...)` where the HTTP method's hints are wrong, such as a `POST` that overwrites. Check new tools with `list_tools`.
