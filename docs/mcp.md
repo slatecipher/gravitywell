@@ -18,6 +18,15 @@ pip install "gravitywell[mcp]"
 uvx --from "gravitywell[mcp]" gravitywell mcp
 ```
 
+## Choosing the Pi-holes to serve
+
+The server gets your Pi-holes from one of two places:
+
+- **Saved files, the default:** run `gravitywell setup` once. Simplest on your own computer. See [Serving a saved Pi-hole](#serving-a-saved-pi-hole).
+- **Environment variables, with `--env`:** for a container, a secret manager or an app's settings. See [Serving the Pi-hole the environment names](#serving-the-pi-hole-the-environment-names).
+
+It uses one or the other, never both, so one Pi-hole's password never goes to another's URL. The password is never an option, since it would show in process listings.
+
 ## Serving a saved Pi-hole
 
 To give the server your Pi-hole, save it once with `gravitywell setup`. It needs no extra:
@@ -30,11 +39,19 @@ It asks for the URL and an [application password](connecting.md#using-an-applica
 
 To serve the secondary on its own, run `gravitywell mcp --pihole secondary`. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](connecting.md#saving-them-elsewhere).
 
-The password is never an option, since it would show in process listings. The server reads only the saved files, so one Pi-hole's password never goes to another's URL.
+## Serving the Pi-hole the environment names
+
+To serve a Pi-hole from environment variables, set `PIHOLE_URL` and `PIHOLE_PASSWORD`, and put `--env` before the subcommand:
+
+```bash
+gravitywell --env mcp
+```
+
+[Using environment variables](connecting.md#using-environment-variables) lists every variable, and shows how to read them from a `.env` file.
 
 ## Serving two Pi-holes
 
-With a secondary saved, or [named by the environment](#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+With a secondary saved, or [named by the environment](connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
 With `--access destructive`, it also adds two tools:
 
@@ -42,46 +59,6 @@ With `--access destructive`, it also adds two tools:
 - **`replicate_to_secondary`** [copies](connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
 
 `gravitywell replicate` does the same without a model, such as from cron.
-
-## Serving the Pi-hole the environment names
-
-To serve a Pi-hole from environment variables, such as in a container or from a secret manager, put `--env` before the subcommand:
-
-```bash
-gravitywell --env mcp
-```
-
-| Variable | What it sets |
-|---|---|
-| `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
-| `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
-| `PIHOLE_KEY_PIN` | The [pin of its key](connecting.md#pinning-its-key), to trust its own HTTPS certificate. |
-| `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](connecting.md#connecting-over-https). |
-
-Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
-
-### Naming a secondary
-
-To [serve two Pi-holes](#serving-two-pi-holes), set the secondary's variables too:
-
-| Variable | What it sets |
-|---|---|
-| `PIHOLE_SECONDARY_URL` | The secondary's URL. |
-| `PIHOLE_SECONDARY_PASSWORD` | Its own password. |
-| `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
-| `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
-
-The URL and the password go together: with only one of them, the server stops and names the one that's missing.
-
-### From a `.env` file
-
-To read the variables from a file, use `--env-file`:
-
-```bash
-gravitywell --env-file pihole.env mcp
-```
-
-Variables already set win over the file's. The file's values are read as written, so a `$` in a password stays intact.
 
 ## Adding it to Claude Code
 

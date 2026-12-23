@@ -18,6 +18,23 @@ with PiHole("http://pi.hole", auth=auth) as api:  # logs in on the first request
 
 The client logs in on its first request, and reuses that session after it. Leaving the `with` block logs out.
 
+## Choosing how to give gravitywell your Pi-holes
+
+There are three ways, and you choose one:
+
+| | [Pass them yourself](#the-pi-holes-url) | [Saved files](#saving-your-pi-holes) | [Environment variables](#using-environment-variables) |
+|---|---|---|---|
+| **Best for** | Your own Python code | Your own computer | Containers, secret managers and apps' settings |
+| **Set up with** | A URL and a `PiHoleAuth` | `gravitywell setup`, once | `PIHOLE_URL` and `PIHOLE_PASSWORD` |
+| **In Python** | `PiHole(url, auth=auth)` | `load_config()` | Read them yourself, then pass them |
+| **In the `gravitywell` command** | No | By default | With `--env` or `--env-file` |
+| **A second Pi-hole** | A second client | `setup` asks for one | `PIHOLE_SECONDARY_URL` and `PIHOLE_SECONDARY_PASSWORD` |
+
+gravitywell never mixes them. A client uses only what you pass it, and the command uses either the saved files or the environment.
+
+> [!NOTE]
+> The samples in this guide read `PIHOLE_PASSWORD` with `os.environ`, then pass it. The clients never read the environment themselves.
+
 ## The Pi-hole's URL
 
 Pass the address of the Pi-hole's web interface, such as `http://pi.hole` or `http://192.168.1.2`. Add the port if it isn't the default, such as `http://192.168.1.2:8080`.
@@ -292,6 +309,48 @@ A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. Each 
 > [!TIP]
 > Write a password in single quotes, `'...'`, so TOML reads it as written, unless it holds a `'`.
 
+## Using environment variables
+
+To give the `gravitywell` command your Pi-holes without saving them, such as in a container or from a secret manager, set these variables:
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
+| `PIHOLE_PASSWORD` | Its password, preferably an [application password](#using-an-application-password). Required. |
+| `PIHOLE_KEY_PIN` | The [pin of its key](#pinning-its-key), to trust its own HTTPS certificate. |
+| `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](#connecting-over-https). |
+
+Then put `--env` before the subcommand:
+
+```bash
+gravitywell --env mcp
+```
+
+Without `--env`, the command ignores them and uses the saved Pi-holes. Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
+
+### Naming a secondary
+
+For commands that use two Pi-holes, set the secondary's variables too:
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_SECONDARY_URL` | The secondary's URL. |
+| `PIHOLE_SECONDARY_PASSWORD` | Its own password. |
+| `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
+| `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
+
+The URL and the password go together: with only one of them, the command stops and names the one that's missing.
+
+### Reading them from a `.env` file
+
+To read the variables from a file, use `--env-file`:
+
+```bash
+gravitywell --env-file pihole.env mcp
+```
+
+Variables already set win over the file's. The file's values are read as written, so a `$` in a password stays intact.
+
 ## Connecting over HTTPS
 
 A Pi-hole serves HTTPS with a certificate it signs itself, for the name `pi.hole`. Python doesn't trust it, so tell the client what to trust, with `verify=`. Pinning its key is the simplest.
@@ -331,7 +390,7 @@ with PiHole("https://192.168.1.2", auth=auth, verify=verify) as api:
 
 The client checks the key right after the handshake, before it sends the password. Another key raises `httpx2.ConnectError`.
 
-`gravitywell setup` offers to pin the key for you. With [`--env`](mcp.md#serving-the-pi-hole-the-environment-names), set `PIHOLE_KEY_PIN`.
+`gravitywell setup` offers to pin the key for you. With [`--env`](#using-environment-variables), set `PIHOLE_KEY_PIN`.
 
 ### When the Pi-hole renews its certificate
 
