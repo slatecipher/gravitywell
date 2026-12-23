@@ -320,7 +320,7 @@ To give a script or the `gravitywell` command your Pi-holes without saving them,
 | `PIHOLE_KEY_PIN` | The [pin of its key](#pinning-its-key), to trust its own HTTPS certificate. |
 | `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](#connecting-over-https). |
 
-Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
+Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both. An empty variable counts as not set, except a password, which is empty for a Pi-hole without one.
 
 ### Loading them in Python
 
@@ -337,7 +337,7 @@ for config in load_env():
         print(config.url, api.dns.blocking().blocking)
 ```
 
-It returns what `load_config()` does, so a script changes from saved files to the environment with that one call. A missing or wrong variable raises a `ValueError` that names it.
+It returns what `load_config()` does, so a script changes from saved files to the environment with that one call. As there, a missing CA file raises `FileNotFoundError`, and a missing or wrong variable `ValueError`, naming it.
 
 ### Using them with the command
 

@@ -14,14 +14,13 @@ The folder is `directory=`, else `$GRAVITYWELL_CONFIG_DIR`, else
 `~/.config/gravitywell`.
 
 - `load_env()` reads the environment, for scripts and for `gravitywell --env`,
-  and `load_config()` never does, so the two never mix. `load_env()` raises
-  `ValueError` naming the variable, for a CA file it can't read too, and lets
-  the error of an `env_file` it can't read through.
-- `load_config()` raises only
-  `FileNotFoundError` or `ValueError`, naming the file.
-- By choice, it doesn't check who can read `credentials.toml`. It keeps
-  Python's strict certificate checks, so on Python 3.13+ a CA without a key
-  usage extension, such as a Pi-hole's own, fails.
+  and `load_config()` never does, so the two never mix. Both raise only
+  `FileNotFoundError` or `ValueError`, naming the file or the variable.
+- `load_env()` takes an empty variable as not set, as Docker Compose and apps'
+  settings pass those left out, but for a password: a Pi-hole can have none.
+- By choice, `load_config()` doesn't check who can read `credentials.toml`.
+- Both keep Python's strict certificate checks, so on Python 3.13+ a CA without
+  a key usage extension, such as a Pi-hole's own, fails.
 - `save_config()`, for `setup`, creates the folder `700` and writes each file
   `600`, replacing it in one step, `credentials.toml` first.
 - A `SavedPiHole`'s `verify` is as on disk: a `bool`, a CA file's `Path` or a
@@ -173,7 +172,8 @@ def load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs:
     `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
     secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
     `None` only when none of those has a value: one half set raises, rather
-    than being skipped. It never reads the saved files.
+    than being skipped. An empty variable counts as not set, but a password
+    may be empty, for a Pi-hole without one. It never reads the saved files.
 
     Args:
         env_file: A `.env` file to read the variables from too. Those already
@@ -181,9 +181,9 @@ def load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs:
             `${...}` expansion. The environment stays as it was.
 
     Raises:
-        FileNotFoundError: If `env_file` is missing.
-        ValueError: If a variable is missing or wrong, naming it, including a
-            CA file that can't be read.
+        FileNotFoundError: If `env_file` or a CA file is missing.
+        ValueError: If a variable is missing or wrong, naming it, or a CA file
+            holds no certificate.
     """
     from_file: dict[str, str | None] = {}
     if env_file is not None:
@@ -192,8 +192,9 @@ def load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs:
             from_file = dotenv_values(stream=file, interpolate=False)
 
     def variable(name: str) -> str | None:
-        value = os.environ.get(name)
-        return from_file.get(name) if value is None else value
+        values = (os.environ.get(name), from_file.get(name))
+        may_be_empty = name.endswith("PASSWORD")
+        return next((value for value in values if value or (value is not None and may_be_empty)), None)
 
     primary = _named_by(variable, "PIHOLE_", "Pi-hole")
     names = ("URL", "PASSWORD", "KEY_PIN", "VERIFY")
@@ -208,10 +209,11 @@ def _named_by(variable: Callable[[str], str | None], prefix: str, pi_hole: str) 
     `pi_hole` is what to call it in a message.
 
     Raises:
+        FileNotFoundError: If its CA file is missing.
         ValueError: If a variable is missing or wrong, naming it.
     """
     url = variable(f"{prefix}URL")
-    if not url:
+    if url is None:
         raise ValueError(f"Set {prefix}URL to the {pi_hole}'s URL, such as http://pi.hole.")
     if not is_valid_url(url):
         raise ValueError(f"{prefix}URL must be an http:// or https:// URL, such as http://pi.hole.")
@@ -240,7 +242,7 @@ def _verify_from(name: str, value: str) -> ssl.SSLContext | bool:
     except ValueError as error:
         raise ValueError(f"{name}: {error}") from error
     except OSError as error:
-        raise ValueError(f"{name}: can't read {error.filename}: {error.strerror}.") from error
+        raise OSError(error.errno, f"{error.strerror} ({name})", error.filename) from error
 
 
 def load_saved(*, directory: Path | None = None) -> SavedPiHoles:

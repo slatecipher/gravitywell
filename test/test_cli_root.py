@@ -126,7 +126,11 @@ def test_the_environment_and_a_config_folder_dont_mix(option: str, tmp_path: Pat
         pytest.param({"PIHOLE_URL": None}, "Set PIHOLE_URL to the Pi-hole's URL", id="no url"),
         pytest.param({"PIHOLE_URL": "pi.hole"}, "PIHOLE_URL must be an http:// or https:// URL", id="not a url"),
         pytest.param({"PIHOLE_PASSWORD": None}, "Set PIHOLE_PASSWORD", id="no password"),
-        pytest.param({"PIHOLE_VERIFY": "/no/such/ca.pem"}, "PIHOLE_VERIFY: can't read /no/such/ca.pem", id="no ca"),
+        pytest.param(
+            {"PIHOLE_VERIFY": "/no/such/ca.pem"},
+            "Can't read /no/such/ca.pem: No such file or directory (PIHOLE_VERIFY).",
+            id="no ca",
+        ),
         pytest.param({"PIHOLE_VERIFY": __file__}, "PIHOLE_VERIFY: Can't load the CA file", id="not a ca"),
         pytest.param({"PIHOLE_KEY_PIN": "abc"}, "PIHOLE_KEY_PIN: Not a SHA-256 key pin", id="not a pin"),
         pytest.param(
@@ -251,7 +255,7 @@ def test_empty_secondary_variables_name_none(probe: Probe) -> None:
         pytest.param({"PIHOLE_SECONDARY_URL": None}, "Set PIHOLE_SECONDARY_URL to the secondary", id="no url"),
         pytest.param({"PIHOLE_SECONDARY_PASSWORD": None}, "Set PIHOLE_SECONDARY_PASSWORD", id="no password"),
         pytest.param({"PIHOLE_SECONDARY_KEY_PIN": "abc"}, "PIHOLE_SECONDARY_KEY_PIN: Not a", id="not a pin"),
-        pytest.param({"PIHOLE_SECONDARY_VERIFY": "/no/ca"}, "PIHOLE_SECONDARY_VERIFY: can't read", id="no ca"),
+        pytest.param({"PIHOLE_SECONDARY_VERIFY": "/no/ca"}, "Can't read /no/ca: No such file", id="no ca"),
     ],
 )
 def test_env_says_what_to_fix_in_the_secondary_s(env: dict[str, str | None], message: str, probe: Probe) -> None:

@@ -147,6 +147,8 @@ class PiHoles:
                 return load_env(env_file=self._source.env_file)
             except ValueError as error:
                 raise click.UsageError(str(error)) from error
+            except OSError as error:
+                raise click.UsageError(f"Can't read {error.filename}: {error.strerror}.") from error
         directory = self.directory
         return _load_saved(directory, lambda: load_config(directory=directory))
 

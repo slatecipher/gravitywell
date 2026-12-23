@@ -202,7 +202,8 @@ The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
 `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
 secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
 `None` only when none of those has a value: one half set raises, rather
-than being skipped. It never reads the saved files.
+than being skipped. An empty variable counts as not set, but a password
+may be empty, for a Pi-hole without one. It never reads the saved files.
 
 | Argument | Description |
 |---|---|
@@ -210,8 +211,8 @@ than being skipped. It never reads the saved files.
 
 | Error | Raised |
 |---|---|
-| `FileNotFoundError` | If `env_file` is missing. |
-| `ValueError` | If a variable is missing or wrong, naming it, including a CA file that can't be read. |
+| `FileNotFoundError` | If `env_file` or a CA file is missing. |
+| `ValueError` | If a variable is missing or wrong, naming it, or a CA file holds no certificate. |
 
 <!-- /api -->
 
