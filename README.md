@@ -69,7 +69,7 @@ with PiHole(config.url, auth=auth, verify=config.verify) as api:
         print(f"{rule.type} rule ({rule.kind}): {rule.domain}")
 ```
 
-The client logs in on its first request, and logs out when the `with` block ends. To pass the URL and password yourself, see [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md). For async code, use [`AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
+The client logs in on its first request, and logs out when the `with` block ends. You can also pass the URL and password yourself, or set environment variables: see [the three ways](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#choosing-how-to-give-gravitywell-your-pi-holes). For async code, use [`AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
 
 ## Use it from Claude
 

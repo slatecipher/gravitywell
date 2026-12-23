@@ -1,4 +1,4 @@
-"""`gravitywell replicate`, which copies the saved primary to the secondary."""
+"""`gravitywell replicate`, which copies the primary to the secondary."""
 
 import click
 
@@ -21,7 +21,7 @@ _TABLE_PREFIX = "etc/pihole/gravity.db->"
 )
 @pass_pi_holes
 def replicate_command(pi_holes: PiHoles, update_gravity: bool) -> None:
-    """Copy the saved primary's rules, lists and settings to the secondary.
+    """Copy the primary's rules, lists and settings to the secondary.
 
     It copies the primary's groups, lists, domain rules and clients, and its
     DNS, resolver and database settings, such as local DNS records and

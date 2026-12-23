@@ -84,7 +84,7 @@ def _is_loopback(host: str) -> bool:
     type=click.Choice(["primary", "secondary"]),
     default="primary",
     show_default=True,
-    help="The saved Pi-hole to serve. The primary can replicate onto a saved secondary.",
+    help="The Pi-hole to serve. The primary can replicate onto a secondary.",
 )
 @click.option(
     "--access",
@@ -121,8 +121,9 @@ def mcp_command(
     gravitywell --env, the one PIHOLE_URL names, with PIHOLE_PASSWORD, an
     application password: the password is never an option, to keep it out of
     process listings. It serves only read-only tools unless --access allows
-    more. Serving the saved primary with --access destructive, it adds
-    replicate_to_secondary when a secondary is saved. It needs the mcp extra.
+    more. Serving the primary of two, it adds tools that use both, such as
+    replicate_to_secondary with --access destructive. PIHOLE_SECONDARY_URL and
+    PIHOLE_SECONDARY_PASSWORD name a secondary. It needs the mcp extra.
     """
     try:
         from gravitywell.mcp import Access, create_server  # noqa: PLC0415 - FastMCP only when the server runs.

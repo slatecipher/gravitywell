@@ -14,8 +14,6 @@ nothing saved, and it says what's wrong, as a click error, for every
 subcommand alike.
 """
 
-import os
-import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
@@ -23,7 +21,6 @@ from pathlib import Path
 from typing import Literal
 
 import click
-from dotenv import dotenv_values
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
 from gravitywell._config import (
@@ -31,12 +28,9 @@ from gravitywell._config import (
     CREDENTIALS_FILE,
     SavedPiHoles,
     default_dir,
-    is_valid_url,
     load_saved,
-    ssl_context,
 )
-from gravitywell._tls import pihole_key
-from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
+from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config, load_env
 
 
 @dataclass(frozen=True)
@@ -111,45 +105,50 @@ class PiHoles:
         """Return clients for the primary and the secondary.
 
         Raises:
-            click.UsageError: With --env or --env-file, which name one
-                Pi-hole, or if no secondary is saved.
+            click.UsageError: If no secondary is saved, or the environment
+                names none.
         """
-        if self._source.from_env:
-            raise click.UsageError(
-                f"{_command()} needs a primary and a secondary: {self._source.env_option} names one Pi-hole."
-            )
         secondary = self._configs.secondary
         if secondary is None:
-            raise click.UsageError(f"{_command()} needs a secondary: save one with `gravitywell setup`.")
+            raise click.UsageError(f"{_command()} needs a secondary: {self._add_secondary}.")
         return self.primary(), _closed_at_end(_client(secondary))
 
     def for_server(self, pihole: Literal["primary", "secondary"]) -> tuple[AsyncPiHole, AsyncPiHole | None]:
         """Return async clients: the Pi-hole to serve, and a replica, if any.
 
-        The second is the secondary when serving the primary and one is saved,
+        The second is the secondary when serving the primary and there is one,
         else `None`: a secondary served alone has nothing to replicate onto.
         The caller closes both.
 
         Raises:
-            click.UsageError: For the secondary with --env or --env-file, or
-                with no secondary saved.
+            click.UsageError: For the secondary, if there is none.
         """
         if pihole == "primary":
             configs = self._configs
             replica = None if configs.secondary is None else _async_client(configs.secondary)
             return _async_client(configs.primary), replica
-        if self._source.from_env:
-            raise click.UsageError(f"--pihole chooses a saved Pi-hole: leave out {self._source.env_option}.")
         secondary = self._configs.secondary
         if secondary is None:
-            raise click.UsageError("No secondary is saved: save one with `gravitywell setup`.")
+            raise click.UsageError(f"There's no secondary to serve: {self._add_secondary}.")
         return _async_client(secondary), None
+
+    @property
+    def _add_secondary(self) -> str:
+        """How to give a secondary, for messages."""
+        if self._source.from_env:
+            return "set PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD"
+        return "save one with `gravitywell setup`"
 
     @cached_property
     def _configs(self) -> PiHoleConfigs:
         """The Pi-holes, from the environment or the saved files, read once."""
         if self._source.from_env:
-            return PiHoleConfigs(_from_environment(self._source.env_file), None)
+            try:
+                return load_env(env_file=self._source.env_file)
+            except ValueError as error:
+                raise click.UsageError(str(error)) from error
+            except OSError as error:
+                raise click.UsageError(f"Can't read {error.filename}: {error.strerror}.") from error
         directory = self.directory
         return _load_saved(directory, lambda: load_config(directory=directory))
 
@@ -202,49 +201,3 @@ def _load_saved[T](directory: Path, load: Callable[[], T]) -> T:
         raise click.ClickException(message) from error
     except ValueError as error:
         raise click.ClickException(str(error)) from error
-
-
-def _from_environment(env_file: Path | None) -> PiHoleConfig:
-    """Read the Pi-hole `PIHOLE_URL` names, its password and certificate check.
-
-    Variables set in the environment win over `env_file`'s, whose values are
-    read as written, without `${...}` expansion, so a password with a `$` in
-    it stays intact. The file doesn't change the environment.
-    """
-    from_file = {} if env_file is None else dotenv_values(env_file, interpolate=False)
-
-    def variable(name: str) -> str | None:
-        value = os.environ.get(name)
-        return from_file.get(name) if value is None else value
-
-    url = variable("PIHOLE_URL")
-    if url is None:
-        raise click.UsageError("Set PIHOLE_URL to the Pi-hole's URL, such as http://pi.hole.")
-    if not is_valid_url(url):
-        raise click.UsageError("PIHOLE_URL must be an http:// or https:// URL, such as http://pi.hole.")
-    password = variable("PIHOLE_PASSWORD")
-    if password is None:
-        raise click.UsageError("Set PIHOLE_PASSWORD to the Pi-hole's application password.")
-    pin = variable("PIHOLE_KEY_PIN")
-    if pin is None:
-        return PiHoleConfig(url, password, _verify(variable("PIHOLE_VERIFY") or ""))
-    if variable("PIHOLE_VERIFY") is not None:
-        raise click.UsageError("Set PIHOLE_KEY_PIN or PIHOLE_VERIFY, not both.")
-    try:
-        return PiHoleConfig(url, password, pihole_key(pin))
-    except ValueError as error:
-        raise click.UsageError(f"PIHOLE_KEY_PIN: {error}") from error
-
-
-def _verify(value: str) -> ssl.SSLContext | bool:
-    """Read `PIHOLE_VERIFY`: `true`, `false`, or a CA file to check against."""
-    if value.lower() in ("", "1", "true", "yes"):
-        return True
-    if value.lower() in ("0", "false", "no"):
-        return False
-    try:
-        return ssl_context(Path(value).expanduser())
-    except ValueError as error:
-        raise click.UsageError(f"PIHOLE_VERIFY: {error}") from error
-    except OSError as error:
-        raise click.UsageError(f"PIHOLE_VERIFY: can't read {error.filename}: {error.strerror}.") from error

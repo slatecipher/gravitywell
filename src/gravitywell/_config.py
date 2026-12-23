@@ -1,4 +1,4 @@
-"""Saved Pi-holes: where they're kept, and loading and saving them.
+"""The Pi-holes to connect to: saved in files, or named by the environment.
 
 A primary and an optional secondary are saved in two files, as AWS splits
 `config` from `credentials`, so more Pi-holes would be more sections:
@@ -13,11 +13,14 @@ The folder is `directory=`, else `$GRAVITYWELL_CONFIG_DIR`, else
 `$XDG_CONFIG_HOME/gravitywell` when it's absolute, else
 `~/.config/gravitywell`.
 
-- `load_config()` never reads the environment, and raises only
-  `FileNotFoundError` or `ValueError`, naming the file.
-- By choice, it doesn't check who can read `credentials.toml`. It keeps
-  Python's strict certificate checks, so on Python 3.13+ a CA without a key
-  usage extension, such as a Pi-hole's own, fails.
+- `load_env()` reads the environment, for scripts and for `gravitywell --env`,
+  and `load_config()` never does, so the two never mix. Both raise only
+  `FileNotFoundError` or `ValueError`, naming the file or the variable.
+- `load_env()` takes an empty variable as not set, as Docker Compose and apps'
+  settings pass those left out, but for a password: a Pi-hole can have none.
+- By choice, `load_config()` doesn't check who can read `credentials.toml`.
+- Both keep Python's strict certificate checks, so on Python 3.13+ a CA without
+  a key usage extension, such as a Pi-hole's own, fails.
 - `save_config()`, for `setup`, creates the folder `700` and writes each file
   `600`, replacing it in one step, `credentials.toml` first.
 - A `SavedPiHole`'s `verify` is as on disk: a `bool`, a CA file's `Path` or a
@@ -32,12 +35,13 @@ The folder is `directory=`, else `$GRAVITYWELL_CONFIG_DIR`, else
 import os
 import ssl
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, cast
 
 import tomli_w
+from dotenv import dotenv_values
 from httpx2 import URL, InvalidURL
 
 from gravitywell._tls import normal_pin, pihole_key
@@ -62,14 +66,14 @@ class _PiHole:
 
 @dataclass(frozen=True)
 class PiHoleConfig(_PiHole):
-    """A saved Pi-hole, ready to connect to.
+    """A Pi-hole from the saved files or the environment, ready to connect to.
 
     Attributes:
         url: The Pi-hole's URL, such as `http://pi.hole`.
         password: Its application password, left out of the `repr`.
         verify: How to check its HTTPS certificate, for a client's `verify=`:
             `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or
-            the CA file saved for it.
+            the CA file given for it.
     """
 
     verify: ssl.SSLContext | bool
@@ -96,20 +100,20 @@ class SavedPiHole(_PiHole):
 
 @dataclass(frozen=True)
 class PiHoleConfigs:
-    """The saved Pi-holes, ready to connect to.
+    """The Pi-holes `load_config()` or `load_env()` loads.
 
-    Iterating over it yields the primary, then the secondary if one is saved.
+    Iterating over it yields the primary, then the secondary if there is one.
 
     Attributes:
         primary: The primary Pi-hole.
-        secondary: The secondary Pi-hole, or `None` if none is saved.
+        secondary: The secondary Pi-hole, or `None` if there is none.
     """
 
     primary: PiHoleConfig
     secondary: PiHoleConfig | None
 
     def __iter__(self) -> Iterator[PiHoleConfig]:
-        """Yield the primary, then the secondary if one is saved."""
+        """Yield the primary, then the secondary if there is one."""
         yield self.primary
         if self.secondary is not None:
             yield self.secondary
@@ -131,9 +135,9 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
     `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
     `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
     It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
-    environment don't count. The secondary is `None` only when `config.toml`
-    has no `[secondary]` section: one with a wrong value raises, rather than
-    being skipped.
+    environment don't count, as they're for `load_env()`. The secondary is
+    `None` only when `config.toml` has no `[secondary]` section: one with a
+    wrong value raises, rather than being skipped.
 
     Args:
         directory: The folder of the saved files, in place of the default.
@@ -159,6 +163,86 @@ def load_config(*, directory: Path | None = None) -> PiHoleConfigs:
         return PiHoleConfig(pi_hole.url, pi_hole.password, pi_hole.verify)
 
     return PiHoleConfigs(ready(saved.primary), None if saved.secondary is None else ready(saved.secondary))
+
+
+def load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs:
+    """Load the Pi-holes the environment names, as `gravitywell --env` does.
+
+    The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
+    `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
+    secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
+    `None` only when none of those has a value: one half set raises, rather
+    than being skipped. An empty variable counts as not set, but a password
+    may be empty, for a Pi-hole without one. It never reads the saved files.
+
+    Args:
+        env_file: A `.env` file to read the variables from too. Those already
+            set win over the file's, whose values are read as written, without
+            `${...}` expansion. The environment stays as it was.
+
+    Raises:
+        FileNotFoundError: If `env_file` or a CA file is missing.
+        ValueError: If a variable is missing or wrong, naming it, or a CA file
+            holds no certificate.
+    """
+    from_file: dict[str, str | None] = {}
+    if env_file is not None:
+        # Opened here, as python-dotenv takes a missing file for an empty one.
+        with Path(env_file).open(encoding="utf-8") as file:
+            from_file = dotenv_values(stream=file, interpolate=False)
+
+    def variable(name: str) -> str | None:
+        values = (os.environ.get(name), from_file.get(name))
+        may_be_empty = name.endswith("PASSWORD")
+        return next((value for value in values if value or (value is not None and may_be_empty)), None)
+
+    primary = _named_by(variable, "PIHOLE_", "Pi-hole")
+    names = ("URL", "PASSWORD", "KEY_PIN", "VERIFY")
+    if not any(variable(f"PIHOLE_SECONDARY_{name}") for name in names):
+        return PiHoleConfigs(primary, None)
+    return PiHoleConfigs(primary, _named_by(variable, "PIHOLE_SECONDARY_", "secondary Pi-hole"))
+
+
+def _named_by(variable: Callable[[str], str | None], prefix: str, pi_hole: str) -> PiHoleConfig:
+    """Read a Pi-hole from the variables that start with `prefix`.
+
+    `pi_hole` is what to call it in a message.
+
+    Raises:
+        FileNotFoundError: If its CA file is missing.
+        ValueError: If a variable is missing or wrong, naming it.
+    """
+    url = variable(f"{prefix}URL")
+    if url is None:
+        raise ValueError(f"Set {prefix}URL to the {pi_hole}'s URL, such as http://pi.hole.")
+    if not is_valid_url(url):
+        raise ValueError(f"{prefix}URL must be an http:// or https:// URL, such as http://pi.hole.")
+    password = variable(f"{prefix}PASSWORD")
+    if password is None:
+        raise ValueError(f"Set {prefix}PASSWORD to the {pi_hole}'s application password.")
+    pin = variable(f"{prefix}KEY_PIN")
+    if pin is None:
+        return PiHoleConfig(url, password, _verify_from(f"{prefix}VERIFY", variable(f"{prefix}VERIFY") or ""))
+    if variable(f"{prefix}VERIFY") is not None:
+        raise ValueError(f"Set {prefix}KEY_PIN or {prefix}VERIFY, not both.")
+    try:
+        return PiHoleConfig(url, password, pihole_key(pin))
+    except ValueError as error:
+        raise ValueError(f"{prefix}KEY_PIN: {error}") from error
+
+
+def _verify_from(name: str, value: str) -> ssl.SSLContext | bool:
+    """Read a `VERIFY` variable: `true`, `false`, or a CA file."""
+    if value.lower() in ("", "1", "true", "yes"):
+        return True
+    if value.lower() in ("0", "false", "no"):
+        return False
+    try:
+        return ssl_context(Path(value).expanduser())
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
+    except OSError as error:
+        raise OSError(error.errno, f"{error.strerror} ({name})", error.filename) from error
 
 
 def load_saved(*, directory: Path | None = None) -> SavedPiHoles:

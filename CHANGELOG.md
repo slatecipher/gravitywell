@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `load_env()`, in `gravitywell.config`, loads the Pi-holes environment variables name, as `gravitywell --env` does: `PIHOLE_URL` and `PIHOLE_PASSWORD`, and the secondary's below. It returns the `PiHoleConfigs` that `load_config()` does, and `env_file=` reads a `.env` file.
+- `gravitywell --env` and `--env-file` read a secondary from `PIHOLE_SECONDARY_URL`, `PIHOLE_SECONDARY_PASSWORD`, and `PIHOLE_SECONDARY_KEY_PIN` or `PIHOLE_SECONDARY_VERIFY`, so `gravitywell mcp` serves its two-Pi-hole tools and `gravitywell replicate` works without saved files. `--pihole secondary` works with them too.
+
+### Changed
+
+- `gravitywell --env` takes an empty `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` as not set, as Docker Compose passes a variable left out. An empty pin was an error.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

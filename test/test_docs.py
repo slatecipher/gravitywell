@@ -96,6 +96,8 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     # Pi-hole's certificate authority, which isn't here to load.
     for variable in ("PIHOLE_PASSWORD", "PIHOLE_PRIMARY_PASSWORD", "PIHOLE_SECONDARY_PASSWORD"):
         monkeypatch.setenv(variable, "docs-sample")
+    for variable in ("PIHOLE_URL", "PIHOLE_SECONDARY_URL"):
+        monkeypatch.setenv(variable, "http://pi.hole")
     monkeypatch.chdir(tmp_path)
     (tmp_path / "pihole-backup.zip").write_bytes(b"PK\x05\x06" + bytes(18))
     # And a password file, which ends with a newline, as `echo` writes it.

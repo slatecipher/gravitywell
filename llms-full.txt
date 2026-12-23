@@ -68,6 +68,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 Beyond the example, in the order a script grows, each explained in one section of the guide:
 
 - [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes): `gravitywell setup`, then `load_config()`
+- [Using environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables): `load_env()`, which returns what `load_config()` does, and `gravitywell --env`
 - [Pinning a certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key): `gravitywell trust`, and `trust --save` after a renewal
 - [Reading the password at each login](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#reading-the-password-at-each-login): `PiHoleAuth(function)`
 - [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking): `api.dns.set_blocking(False, timer=300)`, on each Pi-hole of two
@@ -130,6 +131,23 @@ with PiHole("http://pi.hole", auth=auth) as api:  # logs in on the first request
 ```
 
 The client logs in on its first request, and reuses that session after it. Leaving the `with` block logs out.
+
+## Choosing how to give gravitywell your Pi-holes
+
+There are three ways, and you choose one:
+
+| | [Pass them yourself](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#the-pi-holes-url) | [Saved files](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes) | [Environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables) |
+|---|---|---|---|
+| **Best for** | Your own Python code | Your own computer | Containers, secret managers and apps' settings |
+| **Set up with** | A URL and a `PiHoleAuth` | `gravitywell setup`, once | `PIHOLE_URL` and `PIHOLE_PASSWORD` |
+| **In Python** | `PiHole(url, auth=auth)` | `load_config()` | `load_env()` |
+| **In the `gravitywell` command** | No | By default | With `--env` or `--env-file` |
+| **A second Pi-hole** | A second client | `setup` asks for one | `PIHOLE_SECONDARY_URL` and `PIHOLE_SECONDARY_PASSWORD` |
+
+gravitywell never mixes them. A client uses only what you pass it, and the command uses either the saved files or the environment.
+
+> [!NOTE]
+> Most samples in this guide read `PIHOLE_PASSWORD` with `os.environ`, then pass it. The clients never read the environment themselves.
 
 ## The Pi-hole's URL
 
@@ -395,6 +413,68 @@ A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. Each 
 > [!TIP]
 > Write a password in single quotes, `'...'`, so TOML reads it as written, unless it holds a `'`.
 
+## Using environment variables
+
+To give a script or the `gravitywell` command your Pi-holes without saving them, such as in a container or from a secret manager, set these variables:
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
+| `PIHOLE_PASSWORD` | Its password, preferably an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password). Required. |
+| `PIHOLE_KEY_PIN` | The [pin of its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key), to trust its own HTTPS certificate. |
+| `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https). |
+
+Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both. An empty variable counts as not set, except a password, which is empty for a Pi-hole without one.
+
+### Loading them in Python
+
+To connect to those Pi-holes from a script, load them with `load_env()`, from `gravitywell.config`:
+
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_env
+
+# The primary, then the secondary if the environment names one.
+for config in load_env():
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        print(config.url, api.dns.blocking().blocking)
+```
+
+It returns what `load_config()` does, so a script changes from saved files to the environment with that one call. As there, a missing CA file raises `FileNotFoundError`, and a missing or wrong variable `ValueError`, naming it.
+
+### Using them with the command
+
+Put `--env` before the subcommand:
+
+```bash
+gravitywell --env mcp
+```
+
+Without `--env`, the command ignores them and uses the saved Pi-holes.
+
+### Naming a secondary
+
+For a second Pi-hole, set the secondary's variables too:
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_SECONDARY_URL` | The secondary's URL. |
+| `PIHOLE_SECONDARY_PASSWORD` | Its own password. |
+| `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
+| `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
+
+The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
+
+### Reading them from a `.env` file
+
+To read the variables from a file, use `--env-file`, or `load_env(env_file="pihole.env")` in Python:
+
+```bash
+gravitywell --env-file pihole.env mcp
+```
+
+Variables already set win over the file's. The file's values are read as written, so a `$` in a password stays intact.
+
 ## Connecting over HTTPS
 
 A Pi-hole serves HTTPS with a certificate it signs itself, for the name `pi.hole`. Python doesn't trust it, so tell the client what to trust, with `verify=`. Pinning its key is the simplest.
@@ -433,7 +513,7 @@ with PiHole("https://192.168.1.2", auth=auth, verify=verify) as api:
 
 The client checks the key right after the handshake, before it sends the password. Another key raises `httpx2.ConnectError`.
 
-`gravitywell setup` offers to pin the key for you. With [`--env`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names), set `PIHOLE_KEY_PIN`.
+`gravitywell setup` offers to pin the key for you. With [`--env`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables), set `PIHOLE_KEY_PIN`.
 
 ### When the Pi-hole renews its certificate
 
@@ -1691,6 +1771,15 @@ pip install "gravitywell[mcp]"
 uvx --from "gravitywell[mcp]" gravitywell mcp
 ```
 
+## Choosing the Pi-holes to serve
+
+The server gets your Pi-holes from one of two places:
+
+- **Saved files, the default:** run `gravitywell setup` once. Simplest on your own computer. See [Serving a saved Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole).
+- **Environment variables, with `--env`:** for a container, a secret manager or an app's settings. See [Serving the Pi-hole the environment names](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names).
+
+It uses one or the other, never both, so one Pi-hole's password never goes to another's URL. The password is never an option, since it would show in process listings.
+
 ## Serving a saved Pi-hole
 
 To give the server your Pi-hole, save it once with `gravitywell setup`. It needs no extra:
@@ -1703,11 +1792,19 @@ It asks for the URL and an [application password](https://github.com/slatecipher
 
 To serve the secondary on its own, run `gravitywell mcp --pihole secondary`. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-them-elsewhere).
 
-The password is never an option, since it would show in process listings. The server reads only the saved files, so one Pi-hole's password never goes to another's URL.
+## Serving the Pi-hole the environment names
+
+To serve a Pi-hole from environment variables, set `PIHOLE_URL` and `PIHOLE_PASSWORD`, and put `--env` before the subcommand:
+
+```bash
+gravitywell --env mcp
+```
+
+[Using environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables) lists every variable, and shows how to read them from a `.env` file.
 
 ## Serving two Pi-holes
 
-With a secondary saved, the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+With a secondary saved, or [named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
 With `--access destructive`, it also adds two tools:
 
@@ -1715,33 +1812,6 @@ With `--access destructive`, it also adds two tools:
 - **`replicate_to_secondary`** [copies](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
 
 `gravitywell replicate` does the same without a model, such as from cron.
-
-## Serving the Pi-hole the environment names
-
-To serve a Pi-hole from environment variables, such as in a container or from a secret manager, put `--env` before the subcommand:
-
-```bash
-gravitywell --env mcp
-```
-
-| Variable | What it sets |
-|---|---|
-| `PIHOLE_URL` | The Pi-hole's URL, such as `http://pi.hole`. Required. |
-| `PIHOLE_PASSWORD` | Its password, preferably an application password. Required. |
-| `PIHOLE_KEY_PIN` | The [pin of its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key), to trust its own HTTPS certificate. |
-| `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https). |
-
-Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both. A server started this way serves one Pi-hole, without `replicate_to_secondary`.
-
-### From a `.env` file
-
-To read the variables from a file, use `--env-file`:
-
-```bash
-gravitywell --env-file pihole.env mcp
-```
-
-Variables already set win over the file's. The file's values are read as written, so a `$` in a password stays intact.
 
 ## Adding it to Claude Code
 
@@ -1874,7 +1944,7 @@ An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole) to serve. |
+| `--pihole primary\|secondary` | `primary` | The Pi-hole to serve, [saved](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole) or named by the environment. |
 | `--access read\|write\|destructive` | `read` | [What the tools may do](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). |
 | `--areas LIST` | every area | The [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools) to serve, comma-separated. |
 | `--http [HOST][:PORT]` | stdio | Serves [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http). |
@@ -1884,7 +1954,7 @@ These options of `gravitywell` itself go before `mcp`, and choose the Pi-holes f
 | Option | What it does |
 |---|---|
 | `--config DIR` | Reads the saved Pi-holes from `DIR`. |
-| `--env` | Uses the Pi-hole [the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names) names. Not with `--config`. |
+| `--env` | Uses the Pi-holes [the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names) names. Not with `--config`. |
 | `--env-file FILE` | Like `--env`, reading the variables from a `.env` file. |
 
 `python -m gravitywell mcp` runs the same command.
@@ -2125,7 +2195,7 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 | [`combine_stats`, `acombine_stats`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#two-pi-holes) | Combine several Pi-holes' statistics. |
 | [`PIHOLE_VERSIONS`, `__version__`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#versions) | The Pi-hole release gravitywell was modeled on, and gravitywell's own version. |
 | [`gravitywell.models`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#models) | The models of request and response bodies. |
-| [`gravitywell.config`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#saved-pi-holes) | `load_config()` and the saved Pi-holes. |
+| [`gravitywell.config`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#saved-pi-holes) | `load_config()`, `load_env()` and the Pi-holes they load. |
 | [`gravitywell.tls`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#https-certificates) | Trusting a Pi-hole's own HTTPS certificate. |
 | [`gravitywell.mcp`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#mcp-server) | The MCP server, with the `mcp` extra. |
 | [`gravitywell`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#command-line) | The command line. |
@@ -2263,7 +2333,7 @@ Each method returns a model of the whole response body. Each response model has 
 
 ## Saved Pi-holes
 
-From `gravitywell.config`. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes).
+From `gravitywell.config`. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes) and [Using environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables).
 
 ```py
 load_config(*, directory: Path | None = None) -> PiHoleConfigs
@@ -2276,9 +2346,9 @@ its password from the section of the same name in `credentials.toml`, in
 `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
 `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
 It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
-environment don't count. The secondary is `None` only when `config.toml`
-has no `[secondary]` section: one with a wrong value raises, rather than
-being skipped.
+environment don't count, as they're for `load_env()`. The secondary is
+`None` only when `config.toml` has no `[secondary]` section: one with a
+wrong value raises, rather than being skipped.
 
 | Argument | Description |
 |---|---|
@@ -2290,29 +2360,51 @@ being skipped.
 | `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no `[primary]` section or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both. |
 
 ```py
+load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs
+```
+
+Load the Pi-holes the environment names, as `gravitywell --env` does.
+
+The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
+`PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
+secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
+`None` only when none of those has a value: one half set raises, rather
+than being skipped. An empty variable counts as not set, but a password
+may be empty, for a Pi-hole without one. It never reads the saved files.
+
+| Argument | Description |
+|---|---|
+| `env_file` | A `.env` file to read the variables from too. Those already set win over the file's, whose values are read as written, without `${...}` expansion. The environment stays as it was. |
+
+| Error | Raised |
+|---|---|
+| `FileNotFoundError` | If `env_file` or a CA file is missing. |
+| `ValueError` | If a variable is missing or wrong, naming it, or a CA file holds no certificate. |
+
+```py
 PiHoleConfigs(primary: PiHoleConfig, secondary: PiHoleConfig | None)
 ```
 
-The saved Pi-holes, ready to connect to.
+The Pi-holes `load_config()` or `load_env()` loads.
 
-Iterating over it yields the primary, then the secondary if one is saved.
+Iterating over it yields the primary, then the secondary if there is one.
 
 | Attribute | Description |
 |---|---|
 | `primary` | The primary Pi-hole. |
-| `secondary` | The secondary Pi-hole, or `None` if none is saved. |
+| `secondary` | The secondary Pi-hole, or `None` if there is none. |
 
 ```py
 PiHoleConfig(url: str, password: str, verify: ssl.SSLContext | bool)
 ```
 
-A saved Pi-hole, ready to connect to.
+A Pi-hole from the saved files or the environment, ready to connect to.
 
 | Attribute | Description |
 |---|---|
 | `url` | The Pi-hole's URL, such as `http://pi.hole`. |
 | `password` | Its application password, left out of the `repr`. |
-| `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file saved for it. |
+| `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file given for it. |
 
 `PiHoleName` is `Literal["primary", "secondary"]`.
 

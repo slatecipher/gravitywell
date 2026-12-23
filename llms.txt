@@ -69,6 +69,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 Beyond the example, in the order a script grows, each explained in one section of the guide:
 
 - [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes): `gravitywell setup`, then `load_config()`
+- [Using environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables): `load_env()`, which returns what `load_config()` does, and `gravitywell --env`
 - [Pinning a certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key): `gravitywell trust`, and `trust --save` after a renewal
 - [Reading the password at each login](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#reading-the-password-at-each-login): `PiHoleAuth(function)`
 - [Pausing blocking](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking): `api.dns.set_blocking(False, timer=300)`, on each Pi-hole of two
