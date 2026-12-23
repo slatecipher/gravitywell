@@ -34,7 +34,7 @@ The password is never an option, since it would show in process listings. The se
 
 ## Serving two Pi-holes
 
-With a secondary saved, the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+With a secondary saved, or [named by the environment](#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
 With `--access destructive`, it also adds two tools:
 
@@ -58,7 +58,20 @@ gravitywell --env mcp
 | `PIHOLE_KEY_PIN` | The [pin of its key](connecting.md#pinning-its-key), to trust its own HTTPS certificate. |
 | `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](connecting.md#connecting-over-https). |
 
-Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both. A server started this way serves one Pi-hole, without `replicate_to_secondary`.
+Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
+
+### Naming a secondary
+
+To [serve two Pi-holes](#serving-two-pi-holes), set the secondary's variables too:
+
+| Variable | What it sets |
+|---|---|
+| `PIHOLE_SECONDARY_URL` | The secondary's URL. |
+| `PIHOLE_SECONDARY_PASSWORD` | Its own password. |
+| `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
+| `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
+
+The URL and the password go together: with only one of them, the server stops and names the one that's missing.
 
 ### From a `.env` file
 
@@ -201,7 +214,7 @@ An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | `primary` | The [saved Pi-hole](#serving-a-saved-pi-hole) to serve. |
+| `--pihole primary\|secondary` | `primary` | The Pi-hole to serve, [saved](#serving-a-saved-pi-hole) or named by the environment. |
 | `--access read\|write\|destructive` | `read` | [What the tools may do](#choosing-what-the-tools-may-do). |
 | `--areas LIST` | every area | The [areas](#serving-fewer-tools) to serve, comma-separated. |
 | `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#serving-it-over-http). |
@@ -211,7 +224,7 @@ These options of `gravitywell` itself go before `mcp`, and choose the Pi-holes f
 | Option | What it does |
 |---|---|
 | `--config DIR` | Reads the saved Pi-holes from `DIR`. |
-| `--env` | Uses the Pi-hole [the environment](#serving-the-pi-hole-the-environment-names) names. Not with `--config`. |
+| `--env` | Uses the Pi-holes [the environment](#serving-the-pi-hole-the-environment-names) names. Not with `--config`. |
 | `--env-file FILE` | Like `--env`, reading the variables from a `.env` file. |
 
 `python -m gravitywell mcp` runs the same command.

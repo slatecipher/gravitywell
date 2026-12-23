@@ -17,6 +17,7 @@ from gravitywell.models import ErrorResponse, SessionResponse
 PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "http://secondary.lan"\nverify = true\n'
 ENV = {"PIHOLE_URL": "http://env.lan", "PIHOLE_PASSWORD": "env-password", "PIHOLE_VERIFY": None, "PIHOLE_KEY_PIN": None}
+SECONDARY_ENV = {"PIHOLE_SECONDARY_URL": "http://env-2.lan", "PIHOLE_SECONDARY_PASSWORD": "env-password-2"}
 PIN = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="
 # conftest.py's `write_config` fixture.
 type WriteConfig = Callable[..., None]
@@ -45,7 +46,7 @@ def probe() -> Iterator[Probe]:
     def run(action: Action, *root_options: str, env: dict[str, str | None] | None = None) -> Result:
         actions.append(action)
         return CliRunner().invoke(
-            cli, [*root_options, "probe"], env=dict.fromkeys(ENV) | (env or {}), prog_name="gravitywell"
+            cli, [*root_options, "probe"], env=dict.fromkeys(ENV | SECONDARY_ENV) | (env or {}), prog_name="gravitywell"
         )
 
     cli.add_command(probe_command)
@@ -212,7 +213,7 @@ def test_pair_gives_the_primary_then_the_secondary(write_config: WriteConfig, pr
     ("args", "config", "message"),
     [
         pytest.param([], PRIMARY, "gravitywell probe needs a secondary: save one", id="no secondary saved"),
-        pytest.param(["--env"], None, "gravitywell probe needs a primary and a secondary: --env names one", id="env"),
+        pytest.param(["--env"], None, "gravitywell probe needs a secondary: set PIHOLE_SECONDARY_URL and", id="env"),
     ],
 )
 def test_pair_needs_a_secondary(
@@ -222,6 +223,39 @@ def test_pair_needs_a_secondary(
         write_config(config, primary="saved-password")
 
     result = probe(lambda pi_holes: pi_holes.pair(), *args, env=ENV)
+
+    assert result.exit_code == 2
+    assert message in result.output
+
+
+def test_env_names_a_secondary_with_its_own_password(probe: Probe) -> None:
+    def both(pi_holes: PiHoles) -> list[str]:
+        return [f"{api.base_url} {api.auth._password}" for api in pi_holes.pair()]  # pyright: ignore[reportAttributeAccessIssue]
+
+    result = probe(both, "--env", env=ENV | SECONDARY_ENV)
+
+    assert result.output == "['http://env.lan/api/ env-password', 'http://env-2.lan/api/ env-password-2']\n"
+
+
+def test_empty_secondary_variables_name_none(probe: Probe) -> None:
+    result = probe(
+        lambda pi_holes: repr(pi_holes.for_server("primary")[1]), "--env", env=ENV | dict.fromkeys(SECONDARY_ENV, "")
+    )
+
+    assert result.output == "None\n", result.output
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        pytest.param({"PIHOLE_SECONDARY_URL": None}, "Set PIHOLE_SECONDARY_URL to the secondary", id="no url"),
+        pytest.param({"PIHOLE_SECONDARY_PASSWORD": None}, "Set PIHOLE_SECONDARY_PASSWORD", id="no password"),
+        pytest.param({"PIHOLE_SECONDARY_KEY_PIN": "abc"}, "PIHOLE_SECONDARY_KEY_PIN: Not a", id="not a pin"),
+        pytest.param({"PIHOLE_SECONDARY_VERIFY": "/no/ca"}, "PIHOLE_SECONDARY_VERIFY: can't read", id="no ca"),
+    ],
+)
+def test_env_says_what_to_fix_in_the_secondary_s(env: dict[str, str | None], message: str, probe: Probe) -> None:
+    result = probe(primary_url, "--env", env=ENV | SECONDARY_ENV | env)
 
     assert result.exit_code == 2
     assert message in result.output
@@ -260,11 +294,11 @@ def test_the_server_gets_the_pi_hole_to_serve_and_one_to_replicate_onto(
 @pytest.mark.parametrize(
     ("args", "config", "message"),
     [
-        pytest.param([], PRIMARY, "No secondary is saved: save one with `gravitywell setup`.", id="none saved"),
-        pytest.param(["--env"], None, "--pihole chooses a saved Pi-hole: leave out --env.", id="env"),
+        pytest.param([], PRIMARY, "There's no secondary to serve: save one with `gravitywell setup`.", id="none saved"),
+        pytest.param(["--env"], None, "There's no secondary to serve: set PIHOLE_SECONDARY_URL and", id="env"),
     ],
 )
-def test_the_server_needs_a_saved_secondary_to_serve_it(
+def test_the_server_needs_a_secondary_to_serve_it(
     args: list[str], config: str | None, message: str, write_config: WriteConfig, probe: Probe
 ) -> None:
     if config is not None:

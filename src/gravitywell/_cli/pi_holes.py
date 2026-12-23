@@ -111,45 +111,45 @@ class PiHoles:
         """Return clients for the primary and the secondary.
 
         Raises:
-            click.UsageError: With --env or --env-file, which name one
-                Pi-hole, or if no secondary is saved.
+            click.UsageError: If no secondary is saved, or the environment
+                names none.
         """
-        if self._source.from_env:
-            raise click.UsageError(
-                f"{_command()} needs a primary and a secondary: {self._source.env_option} names one Pi-hole."
-            )
         secondary = self._configs.secondary
         if secondary is None:
-            raise click.UsageError(f"{_command()} needs a secondary: save one with `gravitywell setup`.")
+            raise click.UsageError(f"{_command()} needs a secondary: {self._add_secondary}.")
         return self.primary(), _closed_at_end(_client(secondary))
 
     def for_server(self, pihole: Literal["primary", "secondary"]) -> tuple[AsyncPiHole, AsyncPiHole | None]:
         """Return async clients: the Pi-hole to serve, and a replica, if any.
 
-        The second is the secondary when serving the primary and one is saved,
+        The second is the secondary when serving the primary and there is one,
         else `None`: a secondary served alone has nothing to replicate onto.
         The caller closes both.
 
         Raises:
-            click.UsageError: For the secondary with --env or --env-file, or
-                with no secondary saved.
+            click.UsageError: For the secondary, if there is none.
         """
         if pihole == "primary":
             configs = self._configs
             replica = None if configs.secondary is None else _async_client(configs.secondary)
             return _async_client(configs.primary), replica
-        if self._source.from_env:
-            raise click.UsageError(f"--pihole chooses a saved Pi-hole: leave out {self._source.env_option}.")
         secondary = self._configs.secondary
         if secondary is None:
-            raise click.UsageError("No secondary is saved: save one with `gravitywell setup`.")
+            raise click.UsageError(f"There's no secondary to serve: {self._add_secondary}.")
         return _async_client(secondary), None
+
+    @property
+    def _add_secondary(self) -> str:
+        """How to give a secondary, for messages."""
+        if self._source.from_env:
+            return "set PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD"
+        return "save one with `gravitywell setup`"
 
     @cached_property
     def _configs(self) -> PiHoleConfigs:
         """The Pi-holes, from the environment or the saved files, read once."""
         if self._source.from_env:
-            return PiHoleConfigs(_from_environment(self._source.env_file), None)
+            return _from_environment(self._source.env_file)
         directory = self.directory
         return _load_saved(directory, lambda: load_config(directory=directory))
 
@@ -204,9 +204,11 @@ def _load_saved[T](directory: Path, load: Callable[[], T]) -> T:
         raise click.ClickException(str(error)) from error
 
 
-def _from_environment(env_file: Path | None) -> PiHoleConfig:
-    """Read the Pi-hole `PIHOLE_URL` names, its password and certificate check.
+def _from_environment(env_file: Path | None) -> PiHoleConfigs:
+    """Read the Pi-hole `PIHOLE_URL` names, and `PIHOLE_SECONDARY_URL`'s.
 
+    The secondary is `None` unless one of its variables has a value: setting
+    some without its URL or password is an error, rather than one Pi-hole.
     Variables set in the environment win over `env_file`'s, whose values are
     read as written, without `${...}` expansion, so a password with a `$` in
     it stays intact. The file doesn't change the environment.
@@ -217,27 +219,40 @@ def _from_environment(env_file: Path | None) -> PiHoleConfig:
         value = os.environ.get(name)
         return from_file.get(name) if value is None else value
 
-    url = variable("PIHOLE_URL")
-    if url is None:
-        raise click.UsageError("Set PIHOLE_URL to the Pi-hole's URL, such as http://pi.hole.")
+    primary = _named_by(variable, "PIHOLE_", "Pi-hole")
+    names = ("URL", "PASSWORD", "KEY_PIN", "VERIFY")
+    if not any(variable(f"PIHOLE_SECONDARY_{name}") for name in names):
+        return PiHoleConfigs(primary, None)
+    return PiHoleConfigs(primary, _named_by(variable, "PIHOLE_SECONDARY_", "secondary Pi-hole"))
+
+
+def _named_by(variable: Callable[[str], str | None], prefix: str, pi_hole: str) -> PiHoleConfig:
+    """Read a Pi-hole from the variables that start with `prefix`.
+
+    Its URL, its password and its certificate check. `pi_hole` is what to call
+    it in a message.
+    """
+    url = variable(f"{prefix}URL")
+    if not url:
+        raise click.UsageError(f"Set {prefix}URL to the {pi_hole}'s URL, such as http://pi.hole.")
     if not is_valid_url(url):
-        raise click.UsageError("PIHOLE_URL must be an http:// or https:// URL, such as http://pi.hole.")
-    password = variable("PIHOLE_PASSWORD")
+        raise click.UsageError(f"{prefix}URL must be an http:// or https:// URL, such as http://pi.hole.")
+    password = variable(f"{prefix}PASSWORD")
     if password is None:
-        raise click.UsageError("Set PIHOLE_PASSWORD to the Pi-hole's application password.")
-    pin = variable("PIHOLE_KEY_PIN")
+        raise click.UsageError(f"Set {prefix}PASSWORD to the {pi_hole}'s application password.")
+    pin = variable(f"{prefix}KEY_PIN")
     if pin is None:
-        return PiHoleConfig(url, password, _verify(variable("PIHOLE_VERIFY") or ""))
-    if variable("PIHOLE_VERIFY") is not None:
-        raise click.UsageError("Set PIHOLE_KEY_PIN or PIHOLE_VERIFY, not both.")
+        return PiHoleConfig(url, password, _verify(f"{prefix}VERIFY", variable(f"{prefix}VERIFY") or ""))
+    if variable(f"{prefix}VERIFY") is not None:
+        raise click.UsageError(f"Set {prefix}KEY_PIN or {prefix}VERIFY, not both.")
     try:
         return PiHoleConfig(url, password, pihole_key(pin))
     except ValueError as error:
-        raise click.UsageError(f"PIHOLE_KEY_PIN: {error}") from error
+        raise click.UsageError(f"{prefix}KEY_PIN: {error}") from error
 
 
-def _verify(value: str) -> ssl.SSLContext | bool:
-    """Read `PIHOLE_VERIFY`: `true`, `false`, or a CA file to check against."""
+def _verify(name: str, value: str) -> ssl.SSLContext | bool:
+    """Read a `VERIFY` variable: `true`, `false`, or a CA file."""
     if value.lower() in ("", "1", "true", "yes"):
         return True
     if value.lower() in ("0", "false", "no"):
@@ -245,6 +260,6 @@ def _verify(value: str) -> ssl.SSLContext | bool:
     try:
         return ssl_context(Path(value).expanduser())
     except ValueError as error:
-        raise click.UsageError(f"PIHOLE_VERIFY: {error}") from error
+        raise click.UsageError(f"{name}: {error}") from error
     except OSError as error:
-        raise click.UsageError(f"PIHOLE_VERIFY: can't read {error.filename}: {error.strerror}.") from error
+        raise click.UsageError(f"{name}: can't read {error.filename}: {error.strerror}.") from error

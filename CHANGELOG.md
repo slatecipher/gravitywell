@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `gravitywell --env` and `--env-file` read a secondary from `PIHOLE_SECONDARY_URL`, `PIHOLE_SECONDARY_PASSWORD`, and `PIHOLE_SECONDARY_KEY_PIN` or `PIHOLE_SECONDARY_VERIFY`, so `gravitywell mcp` serves its two-Pi-hole tools and `gravitywell replicate` works without saved files. `--pihole secondary` works with them too.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

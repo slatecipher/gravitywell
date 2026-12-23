@@ -2,7 +2,7 @@
 
 The root command decides where the Pi-holes come from, once, for every
 subcommand: the saved files, in the folder `--config` names or the default
-one, or with `--env` or `--env-file`, the one Pi-hole the environment names.
+one, or with `--env` or `--env-file`, those the environment names.
 
 `import gravitywell` never imports this package, so the library doesn't load
 click.
@@ -36,7 +36,7 @@ CONTEXT: dict[str, Any] = {"help_option_names": ["-h", "--help"], "max_content_w
     is_flag=True,
     help=(
         "Use the Pi-hole PIHOLE_URL names, with PIHOLE_PASSWORD, and PIHOLE_KEY_PIN or PIHOLE_VERIFY, rather than the "
-        "saved ones."
+        "saved ones. The same variables with PIHOLE_SECONDARY_ name a secondary."
     ),
 )
 @click.option(
