@@ -10,7 +10,7 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 | [`combine_stats`, `acombine_stats`](#two-pi-holes) | Combine several Pi-holes' statistics. |
 | [`PIHOLE_VERSIONS`, `__version__`](#versions) | The Pi-hole release gravitywell was modeled on, and gravitywell's own version. |
 | [`gravitywell.models`](#models) | The models of request and response bodies. |
-| [`gravitywell.config`](#saved-pi-holes) | `load_config()` and the saved Pi-holes. |
+| [`gravitywell.config`](#saved-pi-holes) | `load_config()`, `load_env()` and the Pi-holes they load. |
 | [`gravitywell.tls`](#https-certificates) | Trusting a Pi-hole's own HTTPS certificate. |
 | [`gravitywell.mcp`](#mcp-server) | The MCP server, with the `mcp` extra. |
 | [`gravitywell`](#command-line) | The command line. |
@@ -160,7 +160,7 @@ Each method returns a model of the whole response body. Each response model has 
 
 ## Saved Pi-holes
 
-From `gravitywell.config`. See [Saving your Pi-holes](connecting.md#saving-your-pi-holes).
+From `gravitywell.config`. See [Saving your Pi-holes](connecting.md#saving-your-pi-holes) and [Using environment variables](connecting.md#using-environment-variables).
 
 <!-- api: gravitywell.config.load_config -->
 
@@ -175,9 +175,9 @@ its password from the section of the same name in `credentials.toml`, in
 `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
 `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
 It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
-environment don't count. The secondary is `None` only when `config.toml`
-has no `[secondary]` section: one with a wrong value raises, rather than
-being skipped.
+environment don't count, as they're for `load_env()`. The secondary is
+`None` only when `config.toml` has no `[secondary]` section: one with a
+wrong value raises, rather than being skipped.
 
 | Argument | Description |
 |---|---|
@@ -190,20 +190,45 @@ being skipped.
 
 <!-- /api -->
 
+<!-- api: gravitywell.config.load_env -->
+
+```py
+load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs
+```
+
+Load the Pi-holes the environment names, as `gravitywell --env` does.
+
+The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
+`PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
+secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
+`None` only when none of those has a value: one half set raises, rather
+than being skipped. It never reads the saved files.
+
+| Argument | Description |
+|---|---|
+| `env_file` | A `.env` file to read the variables from too. Those already set win over the file's, whose values are read as written, without `${...}` expansion. The environment stays as it was. |
+
+| Error | Raised |
+|---|---|
+| `FileNotFoundError` | If `env_file` is missing. |
+| `ValueError` | If a variable is missing or wrong, naming it, including a CA file that can't be read. |
+
+<!-- /api -->
+
 <!-- api: gravitywell.config.PiHoleConfigs -->
 
 ```py
 PiHoleConfigs(primary: PiHoleConfig, secondary: PiHoleConfig | None)
 ```
 
-The saved Pi-holes, ready to connect to.
+The Pi-holes `load_config()` or `load_env()` loads.
 
-Iterating over it yields the primary, then the secondary if one is saved.
+Iterating over it yields the primary, then the secondary if there is one.
 
 | Attribute | Description |
 |---|---|
 | `primary` | The primary Pi-hole. |
-| `secondary` | The secondary Pi-hole, or `None` if none is saved. |
+| `secondary` | The secondary Pi-hole, or `None` if there is none. |
 
 <!-- /api -->
 
@@ -213,13 +238,13 @@ Iterating over it yields the primary, then the secondary if one is saved.
 PiHoleConfig(url: str, password: str, verify: ssl.SSLContext | bool)
 ```
 
-A saved Pi-hole, ready to connect to.
+A Pi-hole from the saved files or the environment, ready to connect to.
 
 | Attribute | Description |
 |---|---|
 | `url` | The Pi-hole's URL, such as `http://pi.hole`. |
 | `password` | Its application password, left out of the `repr`. |
-| `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file saved for it. |
+| `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file given for it. |
 
 <!-- /api -->
 

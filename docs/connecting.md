@@ -26,14 +26,14 @@ There are three ways, and you choose one:
 |---|---|---|---|
 | **Best for** | Your own Python code | Your own computer | Containers, secret managers and apps' settings |
 | **Set up with** | A URL and a `PiHoleAuth` | `gravitywell setup`, once | `PIHOLE_URL` and `PIHOLE_PASSWORD` |
-| **In Python** | `PiHole(url, auth=auth)` | `load_config()` | Read them yourself, then pass them |
+| **In Python** | `PiHole(url, auth=auth)` | `load_config()` | `load_env()` |
 | **In the `gravitywell` command** | No | By default | With `--env` or `--env-file` |
 | **A second Pi-hole** | A second client | `setup` asks for one | `PIHOLE_SECONDARY_URL` and `PIHOLE_SECONDARY_PASSWORD` |
 
 gravitywell never mixes them. A client uses only what you pass it, and the command uses either the saved files or the environment.
 
 > [!NOTE]
-> The samples in this guide read `PIHOLE_PASSWORD` with `os.environ`, then pass it. The clients never read the environment themselves.
+> Most samples in this guide read `PIHOLE_PASSWORD` with `os.environ`, then pass it. The clients never read the environment themselves.
 
 ## The Pi-hole's URL
 
@@ -311,7 +311,7 @@ A missing file raises `FileNotFoundError`, and a wrong value `ValueError`. Each 
 
 ## Using environment variables
 
-To give the `gravitywell` command your Pi-holes without saving them, such as in a container or from a secret manager, set these variables:
+To give a script or the `gravitywell` command your Pi-holes without saving them, such as in a container or from a secret manager, set these variables:
 
 | Variable | What it sets |
 |---|---|
@@ -320,17 +320,38 @@ To give the `gravitywell` command your Pi-holes without saving them, such as in 
 | `PIHOLE_KEY_PIN` | The [pin of its key](#pinning-its-key), to trust its own HTTPS certificate. |
 | `PIHOLE_VERIFY` | `true`, the default, `false`, or a CA file's path. See [Connecting over HTTPS](#connecting-over-https). |
 
-Then put `--env` before the subcommand:
+Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
+
+### Loading them in Python
+
+To connect to those Pi-holes from a script, load them with `load_env()`, from `gravitywell.config`:
+
+<!-- docs_src/connecting/environment.py -->
+```python
+from gravitywell import PiHole, PiHoleAuth
+from gravitywell.config import load_env
+
+# The primary, then the secondary if the environment names one.
+for config in load_env():
+    with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
+        print(config.url, api.dns.blocking().blocking)
+```
+
+It returns what `load_config()` does, so a script changes from saved files to the environment with that one call. A missing or wrong variable raises a `ValueError` that names it.
+
+### Using them with the command
+
+Put `--env` before the subcommand:
 
 ```bash
 gravitywell --env mcp
 ```
 
-Without `--env`, the command ignores them and uses the saved Pi-holes. Set `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY`, not both.
+Without `--env`, the command ignores them and uses the saved Pi-holes.
 
 ### Naming a secondary
 
-For commands that use two Pi-holes, set the secondary's variables too:
+For a second Pi-hole, set the secondary's variables too:
 
 | Variable | What it sets |
 |---|---|
@@ -339,11 +360,11 @@ For commands that use two Pi-holes, set the secondary's variables too:
 | `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
 | `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
 
-The URL and the password go together: with only one of them, the command stops and names the one that's missing.
+The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
 
 ### Reading them from a `.env` file
 
-To read the variables from a file, use `--env-file`:
+To read the variables from a file, use `--env-file`, or `load_env(env_file="pihole.env")` in Python:
 
 ```bash
 gravitywell --env-file pihole.env mcp

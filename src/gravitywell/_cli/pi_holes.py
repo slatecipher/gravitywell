@@ -14,8 +14,6 @@ nothing saved, and it says what's wrong, as a click error, for every
 subcommand alike.
 """
 
-import os
-import ssl
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
@@ -23,7 +21,6 @@ from pathlib import Path
 from typing import Literal
 
 import click
-from dotenv import dotenv_values
 
 from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
 from gravitywell._config import (
@@ -31,12 +28,9 @@ from gravitywell._config import (
     CREDENTIALS_FILE,
     SavedPiHoles,
     default_dir,
-    is_valid_url,
     load_saved,
-    ssl_context,
 )
-from gravitywell._tls import pihole_key
-from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config
+from gravitywell.config import PiHoleConfig, PiHoleConfigs, load_config, load_env
 
 
 @dataclass(frozen=True)
@@ -149,7 +143,10 @@ class PiHoles:
     def _configs(self) -> PiHoleConfigs:
         """The Pi-holes, from the environment or the saved files, read once."""
         if self._source.from_env:
-            return _from_environment(self._source.env_file)
+            try:
+                return load_env(env_file=self._source.env_file)
+            except ValueError as error:
+                raise click.UsageError(str(error)) from error
         directory = self.directory
         return _load_saved(directory, lambda: load_config(directory=directory))
 
@@ -202,64 +199,3 @@ def _load_saved[T](directory: Path, load: Callable[[], T]) -> T:
         raise click.ClickException(message) from error
     except ValueError as error:
         raise click.ClickException(str(error)) from error
-
-
-def _from_environment(env_file: Path | None) -> PiHoleConfigs:
-    """Read the Pi-hole `PIHOLE_URL` names, and `PIHOLE_SECONDARY_URL`'s.
-
-    The secondary is `None` unless one of its variables has a value: setting
-    some without its URL or password is an error, rather than one Pi-hole.
-    Variables set in the environment win over `env_file`'s, whose values are
-    read as written, without `${...}` expansion, so a password with a `$` in
-    it stays intact. The file doesn't change the environment.
-    """
-    from_file = {} if env_file is None else dotenv_values(env_file, interpolate=False)
-
-    def variable(name: str) -> str | None:
-        value = os.environ.get(name)
-        return from_file.get(name) if value is None else value
-
-    primary = _named_by(variable, "PIHOLE_", "Pi-hole")
-    names = ("URL", "PASSWORD", "KEY_PIN", "VERIFY")
-    if not any(variable(f"PIHOLE_SECONDARY_{name}") for name in names):
-        return PiHoleConfigs(primary, None)
-    return PiHoleConfigs(primary, _named_by(variable, "PIHOLE_SECONDARY_", "secondary Pi-hole"))
-
-
-def _named_by(variable: Callable[[str], str | None], prefix: str, pi_hole: str) -> PiHoleConfig:
-    """Read a Pi-hole from the variables that start with `prefix`.
-
-    Its URL, its password and its certificate check. `pi_hole` is what to call
-    it in a message.
-    """
-    url = variable(f"{prefix}URL")
-    if not url:
-        raise click.UsageError(f"Set {prefix}URL to the {pi_hole}'s URL, such as http://pi.hole.")
-    if not is_valid_url(url):
-        raise click.UsageError(f"{prefix}URL must be an http:// or https:// URL, such as http://pi.hole.")
-    password = variable(f"{prefix}PASSWORD")
-    if password is None:
-        raise click.UsageError(f"Set {prefix}PASSWORD to the {pi_hole}'s application password.")
-    pin = variable(f"{prefix}KEY_PIN")
-    if pin is None:
-        return PiHoleConfig(url, password, _verify(f"{prefix}VERIFY", variable(f"{prefix}VERIFY") or ""))
-    if variable(f"{prefix}VERIFY") is not None:
-        raise click.UsageError(f"Set {prefix}KEY_PIN or {prefix}VERIFY, not both.")
-    try:
-        return PiHoleConfig(url, password, pihole_key(pin))
-    except ValueError as error:
-        raise click.UsageError(f"{prefix}KEY_PIN: {error}") from error
-
-
-def _verify(name: str, value: str) -> ssl.SSLContext | bool:
-    """Read a `VERIFY` variable: `true`, `false`, or a CA file."""
-    if value.lower() in ("", "1", "true", "yes"):
-        return True
-    if value.lower() in ("0", "false", "no"):
-        return False
-    try:
-        return ssl_context(Path(value).expanduser())
-    except ValueError as error:
-        raise click.UsageError(f"{name}: {error}") from error
-    except OSError as error:
-        raise click.UsageError(f"{name}: can't read {error.filename}: {error.strerror}.") from error

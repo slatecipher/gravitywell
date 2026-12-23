@@ -1,4 +1,4 @@
-"""Load the Pi-holes saved on this computer.
+"""Load your Pi-holes, from the saved files or the environment.
 
 A primary Pi-hole, and optionally a secondary, are saved in
 `$GRAVITYWELL_CONFIG_DIR`, else `$XDG_CONFIG_HOME/gravitywell`, else
@@ -39,8 +39,12 @@ Example:
 
 `load_config()` returns a `PiHoleConfigs`, whose `secondary` is `None` when
 none is saved. Iterating over it yields each saved Pi-hole.
+
+`load_env()` returns the same from environment variables instead: `PIHOLE_URL`
+and `PIHOLE_PASSWORD`, and `PIHOLE_SECONDARY_URL` and
+`PIHOLE_SECONDARY_PASSWORD` for a secondary.
 """
 
-from gravitywell._config import PiHoleConfig, PiHoleConfigs, PiHoleName, load_config
+from gravitywell._config import PiHoleConfig, PiHoleConfigs, PiHoleName, load_config, load_env
 
-__all__ = ["PiHoleConfig", "PiHoleName", "PiHoleConfigs", "load_config"]
+__all__ = ["PiHoleConfig", "PiHoleName", "PiHoleConfigs", "load_config", "load_env"]
