@@ -8,8 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `gravitywell-mcp`, a package that runs the MCP server with `uvx gravitywell-mcp`. It serves the Pi-holes the environment names, or else the saved ones, and `GRAVITYWELL_ACCESS` sets the access level.
+- A one-click bundle for Claude Desktop, `gravitywell-mcp.mcpb`, attached to each release. It asks for the Pi-hole's address and an application password, and optionally a second Pi-hole's.
 - `load_env()`, in `gravitywell.config`, loads the Pi-holes environment variables name, as `gravitywell --env` does: `PIHOLE_URL` and `PIHOLE_PASSWORD`, and the secondary's below. It returns the `PiHoleConfigs` that `load_config()` does, and `env_file=` reads a `.env` file.
 - `gravitywell --env` and `--env-file` read a secondary from `PIHOLE_SECONDARY_URL`, `PIHOLE_SECONDARY_PASSWORD`, and `PIHOLE_SECONDARY_KEY_PIN` or `PIHOLE_SECONDARY_VERIFY`, so `gravitywell mcp` serves its two-Pi-hole tools and `gravitywell replicate` works without saved files. `--pihole secondary` works with them too.
+- An entry in the MCP Registry, `io.github.slatecipher/gravitywell`, updated with each release.
 
 ### Changed
 

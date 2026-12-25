@@ -85,9 +85,9 @@ strict = true
 # `docs_src` and `scripts` on the command line (which overrides this list) and
 # gates the build, while `make typecheck-tests` covers `test` as a non-blocking
 # report.
-include = ["src", "test", "docs_src", "scripts"]
+include = ["src", "test", "docs_src", "scripts", "mcp-package"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 # The shipped package, the docs' samples and scripts are held to strict mode;
 # tests stay on standard.
-strict = ["src", "docs_src", "scripts"]
+strict = ["src", "docs_src", "scripts", "mcp-package"]

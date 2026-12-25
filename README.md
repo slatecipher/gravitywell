@@ -73,12 +73,13 @@ The client logs in on its first request, and logs out when the `with` block ends
 
 ## Use it from Claude
 
-To manage your Pi-hole by asking Claude, save it with `gravitywell setup`, then add the server to Claude Code:
+**In Claude Desktop,** download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. It asks for your Pi-hole's address and an application password.
+
+**In Claude Code,** save your Pi-hole, then add the server:
 
 ```bash
 uvx gravitywell setup
-claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell mcp
+claude mcp add --scope user pihole -- uvx gravitywell-mcp
 ```
 
 `uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/), and runs gravitywell without installing it.

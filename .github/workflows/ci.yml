@@ -144,6 +144,20 @@ jobs:
       - name: Smoke-test the wheel in a clean environment
         run: uv run --isolated --no-project --with dist/*.whl python -c "import gravitywell; print(gravitywell.__version__)"
 
+      # The gravitywell-mcp package, the Claude Desktop bundle and server.json.
+      - name: Build the MCP package
+        run: make mcp-package
+
+      - name: Check the MCP package's metadata
+        run: uvx twine check --strict dist-mcp/*.whl dist-mcp/*.tar.gz
+
+      # With gravitywell from dist/, as this version may not be on PyPI yet.
+      - name: Smoke-test the MCP package in a clean environment
+        run: |
+          uv run --isolated --no-project --find-links dist --with dist-mcp/*.whl \
+            python -c "import gravitywell.mcp, gravitywell_mcp"
+          uv run --isolated --no-project --find-links dist --with dist-mcp/*.whl gravitywell-mcp --help
+
   # Merge Dependabot patch/minor updates once all jobs pass; majors need manual review.
   dependabot-auto-merge:
     needs: [lint, typecheck, test, test-lowest, build]

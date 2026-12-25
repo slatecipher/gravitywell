@@ -1,19 +1,19 @@
-.PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check release-pr
+.PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check mcp-package release-pr
 
 # Formats and fixes, then updates the docs from the formatted code.
 lint:
-	uv run ruff format src test docs_src scripts
-	uv run ruff check --fix src test docs_src scripts
+	uv run ruff format src test docs_src scripts mcp-package
+	uv run ruff check --fix src test docs_src scripts mcp-package
 	$(MAKE) docs
 
 lint-ci:
-	uv run ruff format --check src test docs_src scripts
-	uv run ruff check src test docs_src scripts
+	uv run ruff format --check src test docs_src scripts mcp-package
+	uv run ruff check src test docs_src scripts mcp-package
 
 # Gates CI. Paths on the command line override `include` in pyproject.toml,
 # so this stays scoped to the shipped package, the docs' samples and scripts.
 typecheck:
-	uv run pyright src docs_src scripts
+	uv run pyright src docs_src scripts mcp-package
 
 # Advisory: reported in CI via continue-on-error, never blocks a merge.
 typecheck-tests:
@@ -36,6 +36,11 @@ docs:
 	uv run python scripts/llms_full.py
 
 check: lint typecheck test
+
+# Builds the gravitywell-mcp package, the Claude Desktop bundle and the MCP
+# Registry entry into dist-mcp/. It publishes nothing.
+mcp-package:
+	uv run python scripts/mcp_package.py
 
 # Opens the release pull request and its draft release, with the version the
 # changelog calls for, or VERSION=X.Y.Z. See "Releasing" in CONTRIBUTING.md.
