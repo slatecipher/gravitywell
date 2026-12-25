@@ -97,7 +97,7 @@ The pages, in the order you'd use gravitywell: connecting, the API's areas, asyn
 - [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md): what gravitywell raises, the Pi-hole's statuses, the calls it refuses
 - [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md): `MockTransport`, answering the login, checking requests, failures
 - [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools`, safety hints, insights tools, calling tools, what stays out of a model's reach
-- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): install, saved Pi-holes, two Pi-holes, the environment, Claude Code and Desktop, a gateway for the network, access levels, areas, HTTP, `create_server`
+- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): install, saved Pi-holes, two Pi-holes, the environment, Claude Code and Desktop, updating, a gateway for the network, access levels, areas, HTTP, `create_server`
 - [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md): every public name, and each method's endpoint, return model and tool hint
 - [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md): the release it's modeled on, other releases, what it covers and leaves out
 - [CHANGELOG](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions
@@ -1853,6 +1853,26 @@ Other MCP clients run `uvx gravitywell-mcp` too. It speaks MCP over stdio by def
 
 > [!NOTE]
 > The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.
+
+## Updating it
+
+`uvx` keeps using the version it first downloaded. To move to a new release, ask for the latest once, then restart the app or reconnect the server:
+
+```bash
+uvx gravitywell-mcp@latest --help
+```
+
+To update every time the server starts, use `gravitywell-mcp@latest` in the app's settings instead. Each start then checks PyPI, and a new version arrives without you choosing it.
+
+For the Claude Desktop bundle, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) again and open it.
+
+If you installed it with pip, upgrade it there:
+
+```bash
+pip install --upgrade "gravitywell[mcp]"
+```
+
+The [changelog](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md) lists what each release changes.
 
 ## Serving it to your network
 

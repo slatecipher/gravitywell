@@ -102,6 +102,26 @@ Other MCP clients run `uvx gravitywell-mcp` too. It speaks MCP over stdio by def
 > [!NOTE]
 > The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.
 
+## Updating it
+
+`uvx` keeps using the version it first downloaded. To move to a new release, ask for the latest once, then restart the app or reconnect the server:
+
+```bash
+uvx gravitywell-mcp@latest --help
+```
+
+To update every time the server starts, use `gravitywell-mcp@latest` in the app's settings instead. Each start then checks PyPI, and a new version arrives without you choosing it.
+
+For the Claude Desktop bundle, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) again and open it.
+
+If you installed it with pip, upgrade it there:
+
+```bash
+pip install --upgrade "gravitywell[mcp]"
+```
+
+The [changelog](../CHANGELOG.md) lists what each release changes.
+
 ## Serving it to your network
 
 To serve the tools to every computer on your network from one machine, such as a home server, run gravitywell behind an MCP gateway. The gateway launches the server and checks each client's token, which gravitywell doesn't do itself.

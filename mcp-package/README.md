@@ -44,6 +44,16 @@ Run `uvx gravitywell-mcp`, with your Pi-hole in the environment:
 
 This keeps the password in that file. To keep it out, run `uvx gravitywell setup` and leave out `env`.
 
+## Update it
+
+`uvx` keeps using the version it first downloaded. To get a new release, run this once, then restart the app:
+
+```bash
+uvx gravitywell-mcp@latest --help
+```
+
+In Claude Desktop, open the new release's `gravitywell-mcp.mcpb` instead.
+
 ## Use two Pi-holes
 
 With a second Pi-hole, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both, and copy the first's rules and settings to the second.
