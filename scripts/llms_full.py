@@ -2,9 +2,9 @@
 
 llms.txt is the short index for AI assistants: the rules, an example, and a
 link to each page. llms-full.txt holds the pages themselves, for a model that
-reads all the docs in one fetch. Its pages are the ones in docs/ and docker/
-that llms.txt links under its Docs heading, in that order, so llms.txt is the
-one list of them.
+reads all the docs in one fetch. Its pages are the ones in docs/ that llms.txt
+links under its Docs heading, in that order, so llms.txt is the one list of
+them.
 
 - **Each page** starts with a line naming its URL on GitHub.
 - **Links between pages** become absolute, as llms.txt's are.
@@ -28,7 +28,7 @@ LINK = re.compile(r"\]\((?P<target>[^)\s]+)\)")
 def pages(index: str) -> list[Path]:
     """Return the pages llms.txt lists, in its order."""
     listed = index[index.index("\n## Docs\n") : index.index("\n## Optional\n")]
-    names = re.findall(rf"\]\({re.escape(BASE)}((?:docs|docker)/[\w-]+\.md)\)", listed)
+    names = re.findall(rf"\]\({re.escape(BASE)}(docs/[\w-]+\.md)\)", listed)
     return [ROOT / name for name in dict.fromkeys(names)]
 
 

@@ -86,15 +86,9 @@ claude mcp add --scope user pihole -- uvx gravitywell-mcp
 
 Ask "is my Pi-hole healthy?" or "why is this site blocked?". The server is read-only until you allow more with `--access write` or `--access destructive`. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop, other clients, and choosing tools.
 
-### On a server, in Docker
+### On a server
 
-To serve every computer on your network from one machine, run the [Docker setup](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
-```
-
-It saves your Pi-holes, starts gravitywell behind [Caddy](https://caddyserver.com), which asks for a bearer token, and prints the `claude mcp add` command to connect.
+To serve every computer on your network from one machine, run `gravitywell-mcp` behind an MCP gateway that checks a token. See [Serving it to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
 
 ## Features
 
@@ -105,7 +99,7 @@ It saves your Pi-holes, starts gravitywell behind [Caddy](https://caddyserver.co
 - **AI tools.** Each method is a tool, with safety hints and errors a model can act on. See [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md).
 - **Answers in one call.** The insights tools explain why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **Two Pi-holes.** `combine_stats()` combines their statistics, and `replicate()` copies a primary to a secondary. See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary).
-- **An MCP server.** `gravitywell mcp` serves the tools you choose, on your machine or [in Docker](https://github.com/slatecipher/gravitywell/blob/mainline/docker/README.md).
+- **An MCP server.** `gravitywell mcp` serves the tools you choose, on your machine or [to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
 - **Pinned HTTPS.** `gravitywell trust` pins a Pi-hole's own certificate by its key. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, or hand a model the session.
 
