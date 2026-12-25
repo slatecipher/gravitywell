@@ -98,7 +98,7 @@ The pages, in the order you'd use gravitywell: connecting, the API's areas, asyn
 - [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md): what gravitywell raises, the Pi-hole's statuses, the calls it refuses
 - [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md): `MockTransport`, answering the login, checking requests, failures
 - [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools`, safety hints, insights tools, calling tools, what stays out of a model's reach
-- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): install, saved Pi-holes, two Pi-holes, the environment, Claude Code and Desktop, a gateway for the network, access levels, areas, HTTP, `create_server`
+- [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md): install, saved Pi-holes, two Pi-holes, the environment, Claude Code and Desktop, updating, a gateway for the network, access levels, areas, HTTP, `create_server`
 - [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md): every public name, and each method's endpoint, return model and tool hint
 - [Pi-hole compatibility](https://github.com/slatecipher/gravitywell/blob/mainline/docs/compatibility.md): the release it's modeled on, other releases, what it covers and leaves out
 - [CHANGELOG](https://github.com/slatecipher/gravitywell/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions

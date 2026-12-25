@@ -20,19 +20,19 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then save
 
 ```bash
 uvx gravitywell setup
-claude mcp add --scope user pihole -- uvx gravitywell-mcp
+claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
 ### Other MCP clients
 
-Run `uvx gravitywell-mcp`, with your Pi-hole in the environment:
+Run `uvx gravitywell-mcp@latest`, with your Pi-hole in the environment:
 
 ```json
 {
   "mcpServers": {
     "pihole": {
       "command": "uvx",
-      "args": ["gravitywell-mcp"],
+      "args": ["gravitywell-mcp@latest"],
       "env": {
         "PIHOLE_URL": "http://pi.hole",
         "PIHOLE_PASSWORD": "your application password"
@@ -43,6 +43,12 @@ Run `uvx gravitywell-mcp`, with your Pi-hole in the environment:
 ```
 
 This keeps the password in that file. To keep it out, run `uvx gravitywell setup` and leave out `env`.
+
+## Update it
+
+With `gravitywell-mcp@latest`, restart the app: it gets the newest version each time it starts, and needs to reach PyPI to start. To choose when to update, name a version instead, such as `gravitywell-mcp@0.12.0`.
+
+In Claude Desktop, open the new release's `gravitywell-mcp.mcpb`.
 
 ## Use two Pi-holes
 
