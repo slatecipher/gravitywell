@@ -9,7 +9,7 @@ It serves read-only tools unless you allow more. It runs on your own machine, la
 The quickest way is the `gravitywell-mcp` package, which [uv](https://docs.astral.sh/uv/) runs without installing it first:
 
 ```bash
-uvx gravitywell-mcp
+uvx gravitywell-mcp@latest
 ```
 
 It's `gravitywell mcp` under a name of its own, and takes the [same options](#command-options). For Claude Desktop, there's a [one-click bundle](#adding-it-to-claude-desktop).
@@ -73,7 +73,7 @@ With `--access destructive`, it also adds two tools:
 To use it in every project, add it with `claude mcp add`:
 
 ```bash
-claude mcp add --scope user pihole -- uvx gravitywell-mcp
+claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
 To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
@@ -89,7 +89,7 @@ To use the saved Pi-holes instead, or to add it to a project's `.mcp.json` in Cl
   "mcpServers": {
     "pihole": {
       "command": "uvx",
-      "args": ["gravitywell-mcp"]
+      "args": ["gravitywell-mcp@latest"]
     }
   }
 }
@@ -97,20 +97,16 @@ To use the saved Pi-holes instead, or to add it to a project's `.mcp.json` in Cl
 
 Claude Desktop opens its configuration file from **Settings › Developer › Edit Config**.
 
-Other MCP clients run `uvx gravitywell-mcp` too. It speaks MCP over stdio by default, or [over HTTP](#serving-it-over-http).
+Other MCP clients run `uvx gravitywell-mcp@latest` too. It speaks MCP over stdio by default, or [over HTTP](#serving-it-over-http).
 
 > [!NOTE]
 > The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.
 
 ## Updating it
 
-`uvx` keeps using the version it first downloaded. To move to a new release, ask for the latest once, then restart the app or reconnect the server:
+With `gravitywell-mcp@latest`, restart the app or reconnect the server. `uvx` checks PyPI for a new version each time the server starts.
 
-```bash
-uvx gravitywell-mcp@latest --help
-```
-
-To update every time the server starts, use `gravitywell-mcp@latest` in the app's settings instead. Each start then checks PyPI, and a new version arrives without you choosing it.
+To choose when to update, name a version instead, such as `gravitywell-mcp@0.12.0`. Without either, `uvx` keeps using the version it first downloaded.
 
 For the Claude Desktop bundle, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) again and open it.
 
@@ -121,6 +117,9 @@ pip install --upgrade "gravitywell[mcp]"
 ```
 
 The [changelog](../CHANGELOG.md) lists what each release changes.
+
+> [!NOTE]
+> With `@latest`, the server doesn't start while PyPI can't be reached, such as when the Pi-hole that answers your DNS is down. A named version starts without PyPI once it's downloaded.
 
 ## Serving it to your network
 
@@ -133,7 +132,7 @@ For example, [MCPHub](https://github.com/samanhappy/mcphub) takes this in its `m
   "mcpServers": {
     "pihole": {
       "command": "uvx",
-      "args": ["gravitywell-mcp"],
+      "args": ["gravitywell-mcp@latest"],
       "env": {
         "PIHOLE_URL": "http://192.168.1.2",
         "PIHOLE_PASSWORD": "${PIHOLE_PASSWORD}"

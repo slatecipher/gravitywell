@@ -79,7 +79,7 @@ The client logs in on its first request, and logs out when the `with` block ends
 
 ```bash
 uvx gravitywell setup
-claude mcp add --scope user pihole -- uvx gravitywell-mcp
+claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
 `uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/), and runs gravitywell without installing it.
