@@ -44,6 +44,13 @@
       "sensitive": true,
       "required": true
     },
+    "key_pin": {
+      "type": "string",
+      "title": "Key pin (HTTPS only)",
+      "description": "Only for an https:// address with the Pi-hole's own certificate: the pin that `gravitywell trust` prints. Otherwise, leave it empty.",
+      "default": "",
+      "required": false
+    },
     "access": {
       "type": "string",
       "title": "Access",
@@ -63,13 +70,6 @@
       "title": "Second Pi-hole's application password",
       "description": "Needed with a second address. Create it on that Pi-hole.",
       "sensitive": true,
-      "required": false
-    },
-    "key_pin": {
-      "type": "string",
-      "title": "Key pin (HTTPS only)",
-      "description": "Only for an https:// address with the Pi-hole's own certificate: the pin that `gravitywell trust` prints. Otherwise, leave it empty.",
-      "default": "",
       "required": false
     },
     "secondary_key_pin": {
