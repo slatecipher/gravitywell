@@ -60,9 +60,7 @@ def test_llms_full_holds_the_pages_as_they_are() -> None:
 
 def test_llms_txt_lists_every_page() -> None:
     listed = set(LLMS_FULL["pages"]((ROOT / "llms.txt").read_text()))
-    assert listed == (set((ROOT / "docs").glob("*.md")) - {ROOT / "docs" / "README.md"}) | {
-        ROOT / "docker" / "README.md"
-    }
+    assert listed == set((ROOT / "docs").glob("*.md")) - {ROOT / "docs" / "README.md"}
 
 
 def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:

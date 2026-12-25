@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `gravitywell --env` takes an empty `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` as not set, as Docker Compose passes a variable left out. An empty pin was an error.
 
+### Removed
+
+- The Docker setup in `docker/`, with its Caddy proxy and `install.sh`. To serve the tools to your network, run `gravitywell-mcp` behind an MCP gateway: see [Serving it to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network). A setup already installed keeps working.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

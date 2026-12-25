@@ -2,7 +2,7 @@
 
 `gravitywell mcp` serves gravitywell's [AI tools](ai-tools.md) over the [Model Context Protocol](https://modelcontextprotocol.io). Claude Code, Claude Desktop and other MCP clients can then check on and manage a Pi-hole. Ask "why is this site blocked?" or "is my Pi-hole healthy?", and the model calls the tools that answer it.
 
-It serves read-only tools unless you allow more. It runs on your own machine, launched by the app, or [on a server in Docker](#running-it-on-a-server-in-docker).
+It serves read-only tools unless you allow more. It runs on your own machine, launched by the app, or [on a server for your network](#serving-it-to-your-network).
 
 ## Installing it
 
@@ -102,17 +102,31 @@ Other MCP clients run `uvx gravitywell-mcp` too. It speaks MCP over stdio by def
 > [!NOTE]
 > The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.
 
-## Running it on a server in Docker
+## Serving it to your network
 
-To serve the tools to every computer on your network from one machine, such as a home server, use the repository's Docker setup:
+To serve the tools to every computer on your network from one machine, such as a home server, run gravitywell behind an MCP gateway. The gateway launches the server and checks each client's token, which gravitywell doesn't do itself.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/docker/install.sh | sh
+For example, [MCPHub](https://github.com/samanhappy/mcphub) takes this in its `mcp_settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "pihole": {
+      "command": "uvx",
+      "args": ["gravitywell-mcp"],
+      "env": {
+        "PIHOLE_URL": "http://192.168.1.2",
+        "PIHOLE_PASSWORD": "${PIHOLE_PASSWORD}"
+      }
+    }
+  }
+}
 ```
 
-It downloads the setup into a new `gravitywell` folder, saves your Pi-holes, asks for the [access level](#choosing-what-the-tools-may-do), and starts it. It then prints the `claude mcp add` command that connects Claude Code to it.
+It fills in `${PIHOLE_PASSWORD}` from its own environment, which keeps the password out of the file. Clients then connect to the gateway's address for the server, such as `http://192.168.1.10:3000/mcp/pihole`, with a bearer token.
 
-The server runs [over HTTP](#serving-it-over-http) behind [Caddy](https://caddyserver.com), which asks for a bearer token. [Running gravitywell in Docker](../docker/README.md) covers setting it up by hand, upgrades and security.
+> [!WARNING]
+> Anyone with the gateway's token can use every tool it serves. Keep its authentication on, and serve only the [access level](#choosing-what-the-tools-may-do) you need.
 
 ## Choosing what the tools may do
 
@@ -194,7 +208,7 @@ It serves at `http://127.0.0.1:8000/mcp`. Give a host, a port or both, and it fi
 An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
 
 > [!WARNING]
-> The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it. Keep it on `127.0.0.1`, or put it behind a proxy that checks a token, as the [Docker setup](#running-it-on-a-server-in-docker) does.
+> The HTTP transport has no authentication: anyone who can reach its address can use the Pi-hole through it. Keep it on `127.0.0.1`, or put it behind a [gateway](#serving-it-to-your-network) or proxy that checks a token.
 
 ## Command options
 
