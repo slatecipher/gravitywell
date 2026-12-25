@@ -23,7 +23,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
 13. In tests, pass `transport=httpx2.MockTransport(handler)`, and answer the login at `/api/auth` with `{"session": {"sid": "test"}, "took": 0}`. See [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
 14. Use the current names. Older releases had others, which no longer exist:
     - `load_config()` takes no name, and there's no `load_configs()`.
-    - The command is `gravitywell mcp`, and `--env` goes before it: `gravitywell --env mcp`. There's no `gravitywell-mcp`, `--url`, `--verify`, `--allow-writes` or `--transport`.
+    - The command is `gravitywell mcp`, and `--env` goes before it: `gravitywell --env mcp`. `gravitywell-mcp` is a package of its own that runs the same server, and needs no `--env`. There's no `--url`, `--verify`, `--allow-writes` or `--transport`.
 
 gravitywell supports Pi-hole v6 only. It was modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1, which `gravitywell.PIHOLE_VERSIONS` records.
 
@@ -1759,17 +1759,21 @@ It serves read-only tools unless you allow more. It runs on your own machine, la
 
 ## Installing it
 
-The server is in the `mcp` extra:
+The quickest way is the `gravitywell-mcp` package, which [uv](https://docs.astral.sh/uv/) runs without installing it first:
+
+```bash
+uvx gravitywell-mcp
+```
+
+It's `gravitywell mcp` under a name of its own, and takes the [same options](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#command-options). For Claude Desktop, there's a [one-click bundle](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#adding-it-to-claude-desktop).
+
+If you have gravitywell installed already, the server is in its `mcp` extra:
 
 ```bash
 pip install "gravitywell[mcp]"
 ```
 
-[uv](https://docs.astral.sh/uv/) runs it without installing it first, as the examples below do:
-
-```bash
-uvx --from "gravitywell[mcp]" gravitywell mcp
-```
+Then run `gravitywell mcp`.
 
 ## Choosing the Pi-holes to serve
 
@@ -1802,6 +1806,10 @@ gravitywell --env mcp
 
 [Using environment variables](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-environment-variables) lists every variable, and shows how to read them from a `.env` file.
 
+### With `gravitywell-mcp`
+
+`gravitywell-mcp` needs no `--env`: it uses the environment's Pi-holes when a URL or password is set there, and the saved ones otherwise. It also reads `GRAVITYWELL_ACCESS`, the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do), which `--access` overrides.
+
 ## Serving two Pi-holes
 
 With a secondary saved, or [named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
@@ -1818,22 +1826,23 @@ With `--access destructive`, it also adds two tools:
 To use it in every project, add it with `claude mcp add`:
 
 ```bash
-claude mcp add --scope user pihole -- \
-  uvx --from "gravitywell[mcp]" gravitywell mcp
+claude mcp add --scope user pihole -- uvx gravitywell-mcp
 ```
 
 To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
 
 ## Adding it to Claude Desktop
 
-To use it in Claude Desktop, or in a project's `.mcp.json` in Claude Code, add it to `mcpServers`:
+To set it up without a terminal, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. Claude Desktop asks for the Pi-hole's address, an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password) and the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). It has optional fields for a [second Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+
+To use the saved Pi-holes instead, or to add it to a project's `.mcp.json` in Claude Code, add the server to `mcpServers`:
 
 ```json
 {
   "mcpServers": {
     "pihole": {
       "command": "uvx",
-      "args": ["--from", "gravitywell[mcp]", "gravitywell", "mcp"]
+      "args": ["gravitywell-mcp"]
     }
   }
 }
@@ -1841,7 +1850,7 @@ To use it in Claude Desktop, or in a project's `.mcp.json` in Claude Code, add i
 
 Claude Desktop opens its configuration file from **Settings › Developer › Edit Config**.
 
-Other MCP clients run `gravitywell mcp` with the same arguments. It speaks MCP over stdio by default, or [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http).
+Other MCP clients run `uvx gravitywell-mcp` too. It speaks MCP over stdio by default, or [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http).
 
 > [!NOTE]
 > The tools are chosen when the server starts. Restart the app, or reconnect the server, after changing its options.

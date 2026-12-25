@@ -28,7 +28,7 @@ Other useful commands:
 
 ```bash
 make lint                                          # format and fix with ruff, then make docs
-make typecheck                                     # pyright, strict on src/, docs_src/ and scripts/
+make typecheck                                     # pyright, strict on src/, docs_src/, scripts/ and mcp-package/
 make test                                          # the tests, with a coverage report
 make docs                                          # copy the samples in, fill the reference, write llms-full.txt
 uv run pytest test/test_public_api.py::test_name   # one test
@@ -42,7 +42,7 @@ Write docstrings by [Docstrings](#docstrings), and pages in `docs/` and the READ
 
 - New code in `src/` needs complete type annotations.
 - Pyright checks these folders in strict mode:
-  - `src/`, `docs_src/`, `scripts/`.
+  - `src/`, `docs_src/`, `scripts/`, `mcp-package/`.
 
 ### Tests
 
@@ -267,6 +267,14 @@ Dependabot's update pull requests get the `dependencies` label automatically.
    - Builds and smoke-tests the package.
    - Publishes it to TestPyPI.
    - Waits for your approval on the `pypi` environment, then publishes it to PyPI.
+   - Asks for approval again, then publishes `gravitywell-mcp` to PyPI.
+   - Attaches the Claude Desktop bundle to the release, and updates the MCP Registry.
+
+### The MCP package
+
+`mcp-package/` holds the sources of the `gravitywell-mcp` package, the Claude Desktop bundle and the MCP Registry entry. Their version is a `0.0.0` placeholder: `make mcp-package` builds them into `dist-mcp/` with gravitywell's version.
+
+Before the first release with it, add a pending publisher for `gravitywell-mcp` on PyPI, with this repository, `release.yml` and the `pypi` environment.
 
 ### Versions
 

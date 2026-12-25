@@ -1,0 +1,60 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.slatecipher/gravitywell",
+  "title": "gravitywell for Pi-hole",
+  "description": "Third-party Pi-hole v6 server: see why a site is blocked and check health. Read-only by default.",
+  "version": "0.0.0",
+  "repository": { "url": "https://github.com/slatecipher/gravitywell", "source": "github" },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "gravitywell-mcp",
+      "version": "0.0.0",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "PIHOLE_URL",
+          "description": "The Pi-hole's URL",
+          "placeholder": "http://pi.hole",
+          "isRequired": true
+        },
+        {
+          "name": "PIHOLE_PASSWORD",
+          "description": "An application password, from Settings › Web interface / API in the Pi-hole's web interface",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "GRAVITYWELL_ACCESS",
+          "description": "What the tools may do: read changes nothing, write also adds, destructive allows everything",
+          "choices": ["read", "write", "destructive"],
+          "default": "read"
+        },
+        {
+          "name": "PIHOLE_KEY_PIN",
+          "description": "For https:// with the Pi-hole's own certificate: the pin `gravitywell trust` prints"
+        },
+        {
+          "name": "PIHOLE_SECONDARY_URL",
+          "description": "A second Pi-hole's URL, if you run two"
+        },
+        {
+          "name": "PIHOLE_SECONDARY_PASSWORD",
+          "description": "The second Pi-hole's application password",
+          "isSecret": true
+        },
+        {
+          "name": "PIHOLE_SECONDARY_KEY_PIN",
+          "description": "The second Pi-hole's key pin, for https:// with its own certificate"
+        }
+      ]
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/slatecipher/gravitywell/releases/download/v0.0.0/gravitywell-mcp.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

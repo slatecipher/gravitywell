@@ -14,6 +14,7 @@ make typecheck        # pyright, strict on src, docs_src and scripts; gates CI
 make typecheck-tests  # pyright on test/, standard mode; advisory in CI
 make docs             # copy the samples into the pages, fill the reference from the docstrings, write llms-full.txt
 make test-ci          # pytest with the 95% coverage gate CI uses (make test: without the gate)
+make mcp-package      # build gravitywell-mcp, the Claude Desktop bundle and server.json into dist-mcp/
 make release-pr       # maintainer: open the release PR and its draft release (CONTRIBUTING.md's Releasing)
 uv run pytest test/test_public_api.py::test_name --no-cov   # one test, without coverage
 ```
@@ -49,6 +50,7 @@ Rules that span modules:
 - `import gravitywell` never imports click, and `import gravitywell._cli` never imports `gravitywell.mcp`. `test_cli.py` checks both in a fresh interpreter.
 - `_cli/mcp.py` keeps `Access`'s values in its own `ACCESS_LEVELS`, as click 8.1 can't make choices of an enum's. `test_mcp.py` holds them to `Access`.
 - The password is never a command-line option.
+- `mcp-package/`'s launcher is one module that imports only gravitywell, as the Claude Desktop bundle runs a copy of it. Its versions stay `0.0.0`: `scripts/mcp_package.py` sets them.
 - gravitywell never changes `webserver` settings itself.
 
 ## ClientX

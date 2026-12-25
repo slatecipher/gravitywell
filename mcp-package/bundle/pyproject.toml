@@ -1,0 +1,7 @@
+# The Claude Desktop bundle's dependencies, which the app installs with uv.
+# scripts/mcp_package.py sets the versions.
+[project]
+name = "gravitywell-bundle"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["gravitywell[mcp]==0.0.0"]

@@ -1,0 +1,84 @@
+{
+  "manifest_version": "0.4",
+  "name": "gravitywell",
+  "display_name": "gravitywell for Pi-hole",
+  "version": "0.0.0",
+  "description": "Ask Claude why a site is blocked, or whether your Pi-hole is healthy. Read-only unless you allow more.",
+  "long_description": "A third-party client for Pi-hole v6, not made or supported by Pi-hole. Claude can explain why a site is blocked, check your Pi-hole's health, and see which devices are busiest. It only reads unless you change **Access**.\n\nTo connect, create an application password in your Pi-hole's web interface, under **Settings › Web interface / API**, in Expert mode.",
+  "author": { "name": "slatecipher", "url": "https://github.com/slatecipher" },
+  "repository": { "type": "git", "url": "https://github.com/slatecipher/gravitywell" },
+  "documentation": "https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md",
+  "support": "https://github.com/slatecipher/gravitywell/issues",
+  "license": "MIT",
+  "keywords": ["pi-hole", "dns", "ad-blocking"],
+  "server": {
+    "type": "uv",
+    "entry_point": "server/main.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "server/main.py"],
+      "env": {
+        "PIHOLE_URL": "${user_config.url}",
+        "PIHOLE_PASSWORD": "${user_config.password}",
+        "PIHOLE_KEY_PIN": "${user_config.key_pin}",
+        "PIHOLE_SECONDARY_URL": "${user_config.secondary_url}",
+        "PIHOLE_SECONDARY_PASSWORD": "${user_config.secondary_password}",
+        "PIHOLE_SECONDARY_KEY_PIN": "${user_config.secondary_key_pin}",
+        "GRAVITYWELL_ACCESS": "${user_config.access}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "user_config": {
+    "url": {
+      "type": "string",
+      "title": "Pi-hole address",
+      "description": "Its URL, such as http://pi.hole or http://192.168.1.2.",
+      "default": "http://pi.hole",
+      "required": true
+    },
+    "password": {
+      "type": "string",
+      "title": "Application password",
+      "description": "Create one in the Pi-hole's web interface, under Settings › Web interface / API, in Expert mode.",
+      "sensitive": true,
+      "required": true
+    },
+    "access": {
+      "type": "string",
+      "title": "Access",
+      "description": "read changes nothing. write can also add, such as an allow rule. destructive allows everything, such as pausing blocking or deleting rules.",
+      "default": "read",
+      "required": false
+    },
+    "secondary_url": {
+      "type": "string",
+      "title": "Second Pi-hole's address (optional)",
+      "description": "If you run two, Claude can combine their statistics, and with destructive access, pause both or copy the first's settings to the second.",
+      "default": "",
+      "required": false
+    },
+    "secondary_password": {
+      "type": "string",
+      "title": "Second Pi-hole's application password",
+      "description": "Needed with a second address. Create it on that Pi-hole.",
+      "sensitive": true,
+      "required": false
+    },
+    "key_pin": {
+      "type": "string",
+      "title": "Key pin (HTTPS only)",
+      "description": "Only for an https:// address with the Pi-hole's own certificate: the pin that `gravitywell trust` prints. Otherwise, leave it empty.",
+      "default": "",
+      "required": false
+    },
+    "secondary_key_pin": {
+      "type": "string",
+      "title": "Second Pi-hole's key pin (HTTPS only)",
+      "description": "The same, for the second Pi-hole.",
+      "default": "",
+      "required": false
+    }
+  },
+  "compatibility": { "platforms": ["darwin", "win32", "linux"] }
+}
