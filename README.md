@@ -14,8 +14,8 @@
   <a href="https://pypi.org/project/gravitywell/"><img src="https://img.shields.io/pypi/v/gravitywell" alt="PyPI"></a>
   <a href="https://pypi.org/project/gravitywell/"><img src="https://img.shields.io/pypi/pyversions/gravitywell" alt="Python versions"></a>
   <a href="https://github.com/slatecipher/gravitywell/actions/workflows/ci.yml"><img src="https://github.com/slatecipher/gravitywell/actions/workflows/ci.yml/badge.svg?branch=mainline" alt="CI"></a>
-  <a href="https://glama.ai/mcp/servers/slatecipher/gravitywell"><img src="https://glama.ai/mcp/servers/slatecipher/gravitywell/badges/score.svg" alt="Glama score"></a>
   <a href="https://github.com/slatecipher/gravitywell/blob/mainline/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="https://glama.ai/mcp/servers/slatecipher/gravitywell"><img src="https://glama.ai/mcp/servers/slatecipher/gravitywell/badges/score.svg" alt="Glama score"></a>
 </p>
 
 ## Overview
