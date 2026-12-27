@@ -7,7 +7,7 @@
 </h1>
 
 <p align="center">
-  <em>A third-party, typed Python client for the Pi-hole v6 REST API, with AI tools and an MCP server.</em>
+  <em>A third-party MCP server and typed Python client for Pi-hole v6.</em>
 </p>
 
 <p align="center">
@@ -19,13 +19,78 @@
 
 ## Overview
 
-gravitywell is a typed Python client for [Pi-hole](https://pi-hole.net)'s v6 REST API, sync and async.
+gravitywell connects Claude, other MCP clients and your own Python code to [Pi-hole](https://pi-hole.net) v6:
 
-It handles the session, so you get straight to work: pause blocking for five minutes, add an allow rule, or read one device's blocked queries. Answers come back as Pydantic models your editor can autocomplete.
+- **AI agents** get an MCP server that explains why a site is blocked, checks the Pi-hole's health and reads its statistics, read-only unless you allow more. See [Use it from Claude](#use-it-from-claude).
+- **Developers** get the REST API as typed methods, sync and async, that return Pydantic models. The client handles the session, so you get straight to work: pause blocking for five minutes, add an allow rule, or read one device's blocked queries. See [Use it from Python](#use-it-from-python).
 
-It's built for AI agents too. Each method is also a tool, with a description written for a model. `gravitywell mcp` serves them to Claude and other MCP clients, read-only unless you allow more.
+The MCP server is built from the Python client's own methods, and each tool has a description written for a model.
 
-## Install
+## Use it from Claude
+
+Once it's set up, ask Claude, or another MCP client:
+
+- "Why is this site blocked?"
+- "Is my Pi-hole healthy?"
+- "Which device is making all these queries?"
+
+It logs in with an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), which you create in the Pi-hole's web interface.
+
+### Claude Desktop
+
+Download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. It asks for your Pi-hole's address and the application password, and a second Pi-hole's if you run two.
+
+### Claude Code
+
+Save your Pi-hole, then add the server:
+
+```bash
+uvx gravitywell setup
+claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
+```
+
+`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/), and runs gravitywell without installing it.
+
+### Other MCP clients
+
+Save your Pi-hole with `uvx gravitywell setup`, then add the server to your client's configuration. Many clients take this form:
+
+```json
+{
+  "mcpServers": {
+    "pihole": {
+      "command": "uvx",
+      "args": ["gravitywell-mcp@latest"]
+    }
+  }
+}
+```
+
+To pass the address and password as variables instead, see [Serving the Pi-hole the environment names](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-the-pi-hole-the-environment-names).
+
+### Allow changes
+
+The server is read-only until you allow more. Add `--access` after `gravitywell-mcp@latest`, such as `--access write`. Claude Desktop's form has a field for it.
+
+| Value | What the tools may do |
+|---|---|
+| `read`, the default | Change nothing. |
+| `write` | Also add, such as an allow rule. |
+| `destructive` | Everything, such as pausing blocking or deleting a rule. |
+
+To serve only some of the tools, see [Serving fewer tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools).
+
+### Two Pi-holes
+
+With a second Pi-hole saved, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both, and copy the first's rules and settings to the second. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+
+### On a server
+
+To serve every computer on your network from one machine, run `gravitywell-mcp` behind an MCP gateway that checks a token. See [Serving it to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
+
+## Use it from Python
+
+### Install
 
 ```bash
 pip install gravitywell
@@ -39,7 +104,7 @@ pip install "gravitywell[mcp]"
 
 Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecipher/gravitywell/blob/mainline/llms.txt), a short guide to gravitywell for models, or [llms-full.txt](https://github.com/slatecipher/gravitywell/blob/mainline/llms-full.txt), the whole guide in one file.
 
-## Quickstart
+### Quickstart
 
 First, create an application password in the Pi-hole's web interface, under **Settings › Web interface / API**. Then save your Pi-hole once:
 
@@ -71,35 +136,16 @@ with PiHole(config.url, auth=auth, verify=config.verify) as api:
 
 The client logs in on its first request, and logs out when the `with` block ends. You can also pass the URL and password yourself, or set environment variables: see [the three ways](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#choosing-how-to-give-gravitywell-your-pi-holes). For async code, use [`AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
 
-## Use it from Claude
-
-**In Claude Desktop,** download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. It asks for your Pi-hole's address and an application password.
-
-**In Claude Code,** save your Pi-hole, then add the server:
-
-```bash
-uvx gravitywell setup
-claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
-```
-
-`uvx` comes with [uv](https://docs.astral.sh/uv/getting-started/installation/), and runs gravitywell without installing it.
-
-Ask "is my Pi-hole healthy?" or "why is this site blocked?". The server is read-only until you allow more with `--access write` or `--access destructive`. [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md) covers Claude Desktop, other clients, and choosing tools.
-
-### On a server
-
-To serve every computer on your network from one machine, run `gravitywell-mcp` behind an MCP gateway that checks a token. See [Serving it to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
-
 ## Features
 
+- **An MCP server.** `gravitywell mcp` serves the tools you choose, on your machine or [to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
+- **AI tools.** Each method is a tool, with safety hints and errors a model can act on. See [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md).
+- **Answers in one call.** The insights tools explain why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **The whole API.** Blocking, rules, lists, groups, statistics, the query log, settings, DHCP, logs, actions and backups. See the [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md).
 - **Typed throughout.** Pydantic v2 models for every answer, and times as `datetime`s in UTC. The package passes pyright's strict mode.
 - **Sessions handled.** One login per client, renewed when it expires, and logged out on close. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods.
-- **AI tools.** Each method is a tool, with safety hints and errors a model can act on. See [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md).
-- **Answers in one call.** The insights tools explain why a domain is blocked, who a device is, and what's wrong with the Pi-hole.
 - **Two Pi-holes.** `combine_stats()` combines their statistics, and `replicate()` copies a primary to a secondary. See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary).
-- **An MCP server.** `gravitywell mcp` serves the tools you choose, on your machine or [to your network](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-to-your-network).
 - **Pinned HTTPS.** `gravitywell trust` pins a Pi-hole's own certificate by its key. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, or hand a model the session.
 
