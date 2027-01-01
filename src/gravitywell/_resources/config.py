@@ -146,6 +146,7 @@ _ALLOWED = (
 _REFUSED = {
     "dns.port": "moving DNS to another port would stop devices reaching the Pi-hole.",
     "dns.interface": "binding DNS to another interface could stop devices reaching the Pi-hole.",
+    "dns.upstreamCA": "a wrong certificate path would stop the Pi-hole reaching its encrypted upstream servers.",
     "dns.hosts": "the local DNS record methods change it.",
     "dns.cnameRecords": "the local CNAME record methods change it.",
     "dns.upstreams": "the upstream server methods change it.",
@@ -533,7 +534,8 @@ class Config(Resource, prefix="/config", tags=["config"]):
         nothing. If a changed setting's `restarts_ftl` is true, FTL
         restarts once, so DNS and the API pause for a second or two. It covers
         the settings `settings` reads, except `dns.port` and `dns.interface`,
-        which could stop devices reaching the Pi-hole, and the lists with
+        which could stop devices reaching the Pi-hole, `dns.upstreamCA`, which
+        could stop it reaching its upstream servers, and the lists with
         methods of their own: local DNS and CNAME records, upstreams, reverse
         servers and static leases. Turning the DHCP server on (`dhcp.active`)
         where the router serves DHCP too gives devices conflicting addresses:
@@ -895,7 +897,8 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         nothing. If a changed setting's `restarts_ftl` is true, FTL
         restarts once, so DNS and the API pause for a second or two. It covers
         the settings `settings` reads, except `dns.port` and `dns.interface`,
-        which could stop devices reaching the Pi-hole, and the lists with
+        which could stop devices reaching the Pi-hole, `dns.upstreamCA`, which
+        could stop it reaching its upstream servers, and the lists with
         methods of their own: local DNS and CNAME records, upstreams, reverse
         servers and static leases. Turning the DHCP server on (`dhcp.active`)
         where the router serves DHCP too gives devices conflicting addresses:

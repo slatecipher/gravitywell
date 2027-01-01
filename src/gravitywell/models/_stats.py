@@ -127,8 +127,9 @@ class Upstream(BaseModel):
     """Where the Pi-hole sent queries, and how many."""
 
     ip: str | None = Field(
-        description="The upstream DNS server's IP address, such as `8.8.4.4`, or `blocklist` for the queries the "
-        "Pi-hole blocked and `cache` for those it answered from its cache."
+        description="The upstream DNS server's IP address, such as `8.8.4.4`, or an encrypted server's URI, such as "
+        "`tls://dns.quad9.net@9.9.9.9`. `blocklist` for the queries the Pi-hole blocked, and `cache` for those it "
+        "answered from its cache."
     )
     name: str | None = Field(
         description="The server's hostname, such as `dns.google`, if known; `blocklist` or `cache` for those entries."
@@ -201,8 +202,9 @@ class DatabaseUpstream(BaseModel):
     """Where the Pi-hole sent queries in a time range, and how many."""
 
     ip: str = Field(
-        description="The upstream DNS server's IP address, such as `8.8.4.4`, or `cache` for the queries the Pi-hole "
-        "answered from its cache and `blocklist` for those it blocked."
+        description="The upstream DNS server's IP address, such as `8.8.4.4`, or an encrypted server's URI, such as "
+        "`tls://dns.quad9.net@9.9.9.9`. `cache` for the queries the Pi-hole answered from its cache, and `blocklist` "
+        "for those it blocked."
     )
     port: int = Field(description="The server's port, such as `53`, or `-1` for `cache` and `blocklist`.")
     count: int = Field(description="Queries it handled in the range.")

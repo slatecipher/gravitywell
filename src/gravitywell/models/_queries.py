@@ -96,7 +96,8 @@ class LoggedQuery(BaseModel):
     dnssec: str | None = Field(description=f"Its DNSSEC status: {_DNSSEC_STATUSES}.")
     reply: QueryReply
     upstream: str | None = Field(
-        description="The upstream server that answered it, as `address#port`, such as `8.8.4.4#53`, or `null` if "
+        description="The upstream server that answered it, as `address#port`, such as `8.8.4.4#53` or, if "
+        "encrypted, `tls://dns.quad9.net@9.9.9.9#853`. `null` if "
         "none did, as for a blocked or cached query."
     )
     rule_id: int | None = Field(description="The ID of the allow or deny rule that decided it, if one did.")
