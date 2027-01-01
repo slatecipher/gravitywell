@@ -4,6 +4,16 @@
 
 gravitywell is a third-party, typed Python client for the Pi-hole v6 REST API, built on [ClientX](https://github.com/slatecipher/ClientX). Python 3.12+. Pre-1.0. It supports Pi-hole v6 only, with sync (`PiHole`) and async (`AsyncPiHole`) clients that ship together.
 
+### The v7 branch
+
+`feat/pihole-v7` is a long-term branch for Pi-hole v7, which is in beta. All v7 work stays on it until v7 is stable, and `mainline` stays on Pi-hole v6. Once merged, gravitywell will support v7 only.
+
+- Don't add v6 fallbacks or version checks here. A fix v6 needs too goes to `mainline`, which is merged into this branch.
+- Pull requests for v7 go into `feat/pihole-v7`.
+- Don't say gravitywell supports v7 until it does: the README, `docs/`, `llms.txt` and the package descriptions keep saying v6 until v7 is stable and the branch is ready to merge.
+- Until Pi-hole tags v7, read FTL's API from its `release/v7.0` branch, and leave `PIHOLE_VERSIONS` at the last v6 release.
+- Pi-hole v7 has an MCP server and clustering of its own. Don't wrap `/api/mcp` or `/api/auth/mcp`, or extend `replicate` for v7.
+
 ## Commands
 
 ```bash
