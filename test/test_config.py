@@ -270,9 +270,18 @@ def test_update_refuses_keys_that_are_not_settings(serve: Serve, sent: list[http
 
 @pytest.mark.parametrize(
     "key",
-    ["dns.port", "dns.interface", "dns.hosts", "dns.cnameRecords", "dns.upstreams", "dns.revServers", "dhcp.hosts"],
+    [
+        "dns.port",
+        "dns.interface",
+        "dns.upstreamCA",
+        "dns.hosts",
+        "dns.cnameRecords",
+        "dns.upstreams",
+        "dns.revServers",
+        "dhcp.hosts",
+    ],
 )
-def test_update_refuses_the_dns_port_and_interface_and_the_lists_with_their_own_methods(
+def test_update_refuses_settings_that_could_break_dns_and_the_lists_with_their_own_methods(
     key: str, serve: Serve, sent: list[httpx2.Request]
 ) -> None:
     with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({})) as api:

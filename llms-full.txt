@@ -940,7 +940,11 @@ They cover the settings that are safe to hand to a script or an AI model:
 - **Single settings:** `misc.privacylevel`, and three under `webserver.api`.
   - Settings: `excludeClients`, `excludeDomains`, `maxHistory`.
 
-`update()` also refuses `dns.port` and `dns.interface`, which could stop devices reaching the Pi-hole, and the lists that have methods of their own. It raises `ArgumentError` for any other key, before sending anything.
+`update()` raises `ArgumentError`, before sending anything, for any other key, and for:
+
+- **Settings that could break DNS.**
+  - Settings: `dns.port`, `dns.interface`, `dns.upstreamCA`.
+- **The lists that have methods of their own.**
 
 The web server, the passwords and file paths are out of reach on purpose, since a change there could lock you out. Change them in the web interface.
 

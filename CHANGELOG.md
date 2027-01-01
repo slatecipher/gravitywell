@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `api.config.update()` refuses `dns.upstreamCA`, a setting Pi-hole v7 adds: the Pi-hole accepts a path that doesn't exist, and then refuses every lookup that needs an encrypted upstream server. `update_unchecked()` still changes it.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added
