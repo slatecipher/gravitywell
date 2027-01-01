@@ -29,7 +29,9 @@ class PaddCache(BaseModel):
 class PaddInterface(BaseModel):
     """The network interface of the Pi-hole's machine for an address family."""
 
-    name: str = Field(description="The interface's name, such as `eth0`.")
+    name: str | None = Field(
+        description="The interface's name, such as `eth0`, or `null` if the machine has no default route."
+    )
     addr: str | None = Field(description="Its address, such as `192.168.1.2`, or `null` if it has none.")
     num_addrs: int = Field(description="How many addresses of this family it has.")
     gw_addr: str | None = Field(description="The gateway's address, or `null` if there's none.")

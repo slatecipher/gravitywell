@@ -67,6 +67,7 @@ class Domains(Resource, prefix="/domains", tags=["domains"]):
         international names converted to punycode. Each domain is saved or
         refused on its own, such as one that already has this rule, and
         `processed` says which; if all are refused, it answers with an error.
+        One invalid regex refuses the whole list, with an error (400).
 
         Args:
             rule_type: `allow` to let matching domains through, `deny` to
@@ -233,6 +234,7 @@ class AsyncDomains(AsyncResource, prefix="/domains", tags=["domains"]):
         international names converted to punycode. Each domain is saved or
         refused on its own, such as one that already has this rule, and
         `processed` says which; if all are refused, it answers with an error.
+        One invalid regex refuses the whole list, with an error (400).
 
         Args:
             rule_type: `allow` to let matching domains through, `deny` to

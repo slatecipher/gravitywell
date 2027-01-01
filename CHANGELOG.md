@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `api.padd.summary(full=True)` works on a Pi-hole whose machine has no default route. The `name` of a `PaddInterface` is now `None` there, where it raised `pydantic.ValidationError`.
+- The docs say what an invalid regex in a list does to `api.domains.add()`: the Pi-hole refuses the whole list, not only that regex.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added
