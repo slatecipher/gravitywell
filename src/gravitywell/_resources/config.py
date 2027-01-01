@@ -466,7 +466,12 @@ class Config(Resource, prefix="/config", tags=["config"]):
 
         Args:
             servers: IP addresses or hostnames, optionally with a port after
-                `#`, such as `9.9.9.9` or `127.0.0.1#5335`.
+                `#`, such as `9.9.9.9` or `127.0.0.1#5335`. For an encrypted
+                server, a URI: `tls://` (DNS over TLS), `https://` or `h3://`
+                (DNS over HTTPS) or `doq://` (DNS over QUIC). Put the name on
+                its certificate before its IP address, such as
+                `tls://dns.quad9.net@9.9.9.9` or
+                `https://dns.quad9.net@9.9.9.9/dns-query`.
         """
         _check_servers(servers)
         return self._patch_upstreams({"dns": {"upstreams": servers}})
@@ -506,7 +511,7 @@ class Config(Resource, prefix="/config", tags=["config"]):
         changing it restarts FTL. Read a setting before changing it with
         `update`, for the values it allows. A topic, such as `dhcp`, returns
         all its settings, and a narrower key, such as `dns.blocking`, fewer:
-        `dns` has 45. It covers the `dns`, `dhcp`, `ntp`, `resolver`,
+        `dns` has 51. It covers the `dns`, `dhcp`, `ntp`, `resolver`,
         `database` and `debug` topics, `misc.privacylevel`, and
         `webserver.api.excludeClients`, `excludeDomains` and `maxHistory`, and
         refuses other keys. It changes nothing.
@@ -823,7 +828,12 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
 
         Args:
             servers: IP addresses or hostnames, optionally with a port after
-                `#`, such as `9.9.9.9` or `127.0.0.1#5335`.
+                `#`, such as `9.9.9.9` or `127.0.0.1#5335`. For an encrypted
+                server, a URI: `tls://` (DNS over TLS), `https://` or `h3://`
+                (DNS over HTTPS) or `doq://` (DNS over QUIC). Put the name on
+                its certificate before its IP address, such as
+                `tls://dns.quad9.net@9.9.9.9` or
+                `https://dns.quad9.net@9.9.9.9/dns-query`.
         """
         _check_servers(servers)
         return await self._patch_upstreams({"dns": {"upstreams": servers}})
@@ -863,7 +873,7 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         changing it restarts FTL. Read a setting before changing it with
         `update`, for the values it allows. A topic, such as `dhcp`, returns
         all its settings, and a narrower key, such as `dns.blocking`, fewer:
-        `dns` has 45. It covers the `dns`, `dhcp`, `ntp`, `resolver`,
+        `dns` has 51. It covers the `dns`, `dhcp`, `ntp`, `resolver`,
         `database` and `debug` topics, `misc.privacylevel`, and
         `webserver.api.excludeClients`, `excludeDomains` and `maxHistory`, and
         refuses other keys. It changes nothing.
