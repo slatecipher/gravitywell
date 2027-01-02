@@ -61,7 +61,7 @@ gravitywell --env mcp
 
 With a secondary saved, or [named by the environment](connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
+With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the other, and says which failed.
 
 To keep their rules, lists and settings the same, put them in [a cluster](clusters.md).
 

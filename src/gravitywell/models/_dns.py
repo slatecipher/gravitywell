@@ -65,19 +65,19 @@ class PiHoleBlocking(BlockingResponse):
 
 
 class BlockingFailure(BaseModel):
-    """A Pi-hole whose blocking didn't change, as it didn't answer."""
+    """A Pi-hole whose blocking didn't change, and why."""
 
     pihole: Literal["primary", "secondary"] = Field(description=_ROLE)
     error: str = Field(
-        description="What went wrong, such as `It answered with an error (401).` or `It couldn't be reached "
-        "(ConnectError).`"
+        description="What went wrong, such as `It answered with an error (401).`, `It couldn't be reached "
+        "(ConnectError).` or `It doesn't know that client.`"
     )
 
 
 class BothBlocking(BaseModel):
     """Both Pi-holes' blocking after a change to each.
 
-    A Pi-hole that didn't answer is in `failed`, and kept its status.
+    A Pi-hole that didn't change is in `failed`, and kept its status.
     """
 
     piholes: list[PiHoleBlocking] = Field(description="Each Pi-hole that changed, the primary first.")

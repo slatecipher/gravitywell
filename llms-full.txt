@@ -654,7 +654,7 @@ for config in load_config():  # the primary, then the secondary
         api.dns.set_blocking(False, timer=300)
 ```
 
-From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+To pause both for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
 
 > [!NOTE]
 > A [cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.
@@ -2004,7 +2004,7 @@ gravitywell --env mcp
 
 With a secondary saved, or [named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
+With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the other, and says which failed.
 
 To keep their rules, lists and settings the same, put them in [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
 
