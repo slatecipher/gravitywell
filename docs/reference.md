@@ -413,7 +413,7 @@ Methods that answer in one call what takes several endpoints. See [Insights tool
 | Method | Pi-hole endpoints | AI tool |
 |---|---|---|
 | `api.insights.explain_domain(domain, recent=10)` → `DomainExplanation`<br>Explain what the Pi-hole does with a domain, and why, in one call. | `GET /api/dns/blocking`<br>`GET /api/search/{domain}`<br>`GET /api/groups`<br>`GET /api/queries` | read-only |
-| `api.insights.explain_client(address, recent=10)` → `ClientExplanation`<br>Explain who a client is, which groups it's in, and what it asked for. | `GET /api/network/devices`<br>`GET /api/clients`<br>`GET /api/groups`<br>`GET /api/queries` | read-only |
+| `api.insights.explain_client(address, recent=10)` → `ClientExplanation`<br>Explain who a client is, which groups it's in, and what it asked for. | `GET /api/dns/blocking`<br>`GET /api/network/devices`<br>`GET /api/clients`<br>`GET /api/groups`<br>`GET /api/queries` | read-only |
 | `api.insights.check_health()` → `HealthReport`<br>Check the Pi-hole's health in one call, and list what's wrong. | `GET /api/dns/blocking`<br>`GET /api/info/messages`<br>`GET /api/info/version`<br>`GET /api/lists`<br>`GET /api/padd` | read-only |
 
 ## Blocking: `api.dns`

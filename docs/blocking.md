@@ -291,7 +291,8 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 In one call, it returns:
 
-- Whether blocking is on.
+- Whether blocking is on, and the clients and groups with a status of their own.
+- The clients that can reach the domain [for a while](#allowing-a-domain-for-a-while).
 - The rules and list entries that match the domain, and their groups' names.
 - The domain's recent queries, with what the Pi-hole did with each.
 
@@ -301,4 +302,4 @@ A query's `status` says what the Pi-hole did. [What each status means](statistic
 - **`DENYLIST` or `REGEX`:** blocked by an exact or a regex deny rule.
 - **`FORWARDED` or `CACHE`:** answered, from upstream or from the cache.
 
-For a device rather than a domain, `api.insights.explain_client()` returns the clients that match an IP address, their groups and its recent queries. To search the rules and lists without the rest, use `api.search.lists()`.
+For a device rather than a domain, `api.insights.explain_client()` returns the clients that match an IP address, their groups and its recent queries. Its `overrides` hold any blocking status set for that device, with the one in effect first. To search the rules and lists without the rest, use `api.search.lists()`.

@@ -15,8 +15,27 @@ type Route = Callable[[Mapping[str, object]], httpx2.MockTransport]
 STEVENBLACK = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 
 
-def blocking(status: str = "enabled", timer: float | None = None) -> dict[str, object]:
-    return {"blocking": status, "timer": timer, "overrides": [], "allowances": [], "took": 0.0001}
+def blocking(
+    status: str = "enabled",
+    timer: float | None = None,
+    overrides: list[dict[str, object]] | None = None,
+    allowances: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    return {
+        "blocking": status,
+        "timer": timer,
+        "overrides": overrides or [],
+        "allowances": allowances or [],
+        "took": 0.0001,
+    }
+
+
+def override(*, blocking: bool, **scope: str) -> dict[str, object]:
+    return {**scope, "blocking": blocking, "timer": 60.0}
+
+
+def allowance(client: str, domain: str) -> dict[str, object]:
+    return {"client": client, "domain": domain, "name": None, "timer": 60.0}
 
 
 def group(group_id: int, name: str) -> dict[str, object]:
@@ -234,6 +253,7 @@ def test_explain_client_finds_the_device_and_ranks_records_as_pi_hole_tries_them
         client_record("fd00::/999", [3]),
     ]
     bodies = {
+        "/api/dns/blocking": blocking(),
         "/api/network/devices": DEVICES_BODY,
         "/api/clients": {"clients": records, "took": 0.0002},
         "/api/groups": GROUPS_BODY,
@@ -262,6 +282,7 @@ def test_explain_client_finds_the_device_and_ranks_records_as_pi_hole_tries_them
 
 def test_explain_client_of_an_address_the_pi_hole_has_not_seen_has_no_device(route: Route) -> None:
     bodies = {
+        "/api/dns/blocking": blocking(),
         "/api/network/devices": DEVICES_BODY,
         "/api/clients": {"clients": [client_record("12:34:56:78:9A:BC", [2])], "took": 0.0002},
         "/api/groups": GROUPS_BODY,
@@ -271,6 +292,63 @@ def test_explain_client_of_an_address_the_pi_hole_has_not_seen_has_no_device(rou
         explanation = api.insights.explain_client("192.168.1.77")
 
     assert (explanation.device, explanation.clients, explanation.groups) == (None, [], {})
+
+
+def test_explain_domain_shows_every_override_and_who_can_reach_the_domain(route: Route) -> None:
+    bodies = {
+        "/api/dns/blocking": blocking(
+            "disabled",
+            29.5,
+            [override(client="192.168.1.50", blocking=True), override(group="Kids", blocking=True)],
+            [allowance("192.168.1.20", "doubleclick.net"), allowance("192.168.1.20", "other.example")],
+        ),
+        "/api/search/DoubleClick.net.": SEARCH_BODY,
+        "/api/groups": GROUPS_BODY,
+        "/api/queries": query_log(),
+    }
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
+        explanation = api.insights.explain_domain("DoubleClick.net.")
+
+    assert (explanation.blocking, explanation.blocking_timer) == ("disabled", 29.5)
+    assert [each.client or each.group for each in explanation.overrides] == ["192.168.1.50", "Kids"]
+    assert [(each.client, each.domain) for each in explanation.allowances] == [("192.168.1.20", "doubleclick.net")]
+
+
+# The client's record is its MAC address, in the groups Default and Kids.
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        # Its address, then its record, then its groups: blocking on wins.
+        ("fd00::20", ["fd00::20", "12:34:56:78:9A:BC", "Kids", "Default"]),
+        # Without a record, a client is in the Default group only.
+        ("192.168.1.77", ["Default"]),
+    ],
+)
+def test_explain_client_puts_the_override_in_effect_first(address: str, expected: list[str], route: Route) -> None:
+    overrides = [
+        override(group="Default", blocking=False),
+        override(group="Unused", blocking=True),
+        override(group="Kids", blocking=True),
+        override(client="12:34:56:78:9A:BC", blocking=False),
+        # Matches the device too, but Pi-hole uses only its first record.
+        override(client="nas.lan", blocking=False),
+        override(client="192.168.1.50", blocking=False),
+        override(client="fd00::20", blocking=True),
+    ]
+    allowances = [allowance("fd00::20", "a.example"), allowance("192.168.1.50", "b.example")]
+    records = [client_record("nas.lan", [3]), client_record("12:34:56:78:9A:BC", [0, 2])]
+    bodies = {
+        "/api/dns/blocking": blocking(overrides=overrides, allowances=allowances),
+        "/api/network/devices": DEVICES_BODY,
+        "/api/clients": {"clients": records, "took": 0.0002},
+        "/api/groups": GROUPS_BODY,
+        "/api/queries": query_log(),
+    }
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
+        explanation = api.insights.explain_client(address)
+
+    assert [each.client or each.group for each in explanation.overrides] == expected
+    assert [each.domain for each in explanation.allowances] == (["a.example"] if address == "fd00::20" else [])
 
 
 def test_explain_client_refuses_an_address_that_is_not_an_ip_address(route: Route, sent: list[httpx2.Request]) -> None:
@@ -353,6 +431,7 @@ async def test_async_insights_send_the_same_requests(route: Route, sent: list[ht
             "/api/search/doubleclick.net": SEARCH_BODY,
             "/api/groups": GROUPS_BODY,
             "/api/queries": query_log(),
+            "/api/dns/blocking": blocking(),
             "/api/network/devices": DEVICES_BODY,
             "/api/clients": {"clients": [], "took": 0.0002},
         }
@@ -368,6 +447,7 @@ async def test_async_insights_send_the_same_requests(route: Route, sent: list[ht
         "/api/search/doubleclick.net",
         "/api/groups",
         "/api/queries",
+        "/api/dns/blocking",
         "/api/network/devices",
         "/api/clients",
         "/api/groups",
@@ -393,3 +473,21 @@ def test_ai_tools_list_the_insights_as_read_only_tools_tagged_insights() -> None
         "insights_explain_client": (True, ("insights",)),
         "insights_check_health": (True, ("insights",)),
     }
+
+
+@pytest.mark.parametrize(
+    ("timer", "on", "finding"),
+    [
+        (30.0, 1, "every domain gets through, except for 1 client or group: it resumes in 30 seconds."),
+        (30.0, 2, "every domain gets through, except for 2 clients or groups: it resumes in 30 seconds."),
+        # Pi-hole ignores overrides while blocking is off without a timer.
+        (None, 1, "every domain gets through."),
+    ],
+)
+def test_check_health_says_when_a_pause_leaves_blocking_on_for_some(
+    timer: float | None, on: int, finding: str, route: Route
+) -> None:
+    overrides = [override(client=f"192.168.1.{number}", blocking=number < on) for number in range(3)]
+    bodies = health_bodies(**{"/api/dns/blocking": blocking("disabled", timer, overrides)})
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
+        assert api.insights.check_health().findings == [f"Blocking is disabled, so {finding}"]
