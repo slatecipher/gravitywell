@@ -61,12 +61,9 @@ gravitywell --env mcp
 
 With a secondary saved, or [named by the environment](connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds two tools:
+With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
 
-- **`dns_set_blocking_on_both`** turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
-- **`replicate_to_secondary`** [copies](connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
-
-`gravitywell replicate` does the same without a model, such as from cron.
+To keep their rules, lists and settings the same, put them in [a cluster](clusters.md).
 
 ## Adding it to Claude Code
 
@@ -76,7 +73,7 @@ To use it in every project, add it with `claude mcp add`:
 claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
-To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+To change blocking on both Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
 
 ## Adding it to Claude Desktop
 
@@ -159,7 +156,7 @@ It fills in `${PIHOLE_PASSWORD}` from its own environment, which keeps the passw
 
 Start read-only, and allow more when you need it. Most MCP clients also ask you before they run a tool.
 
-With an application password, [`app_sudo`](connecting.md#turning-on-app_sudo) is a second guard. With it off, no tool can change settings or sessions, or replicate.
+With an application password, [`app_sudo`](connecting.md#turning-on-app_sudo) is a second guard. With it off, no tool can change settings or sessions.
 
 ## Serving fewer tools
 
@@ -176,7 +173,6 @@ Every area is served by default. These sets cover common uses:
 | Monitoring | `insights,padd,stats,queries,info` | `read` |
 | Blocking and allowing sites | `insights,search,domains,lists,dns` | `write` adds; `destructive` changes and removes |
 | Local DNS and DHCP | `insights,config,dhcp,network` | `write` adds; `destructive` changes and removes |
-| Syncing two Pi-holes | any set, and `replicate` | `destructive` |
 
 Keep `insights` in any set: the server's instructions point the model to it first. Sets combine, so add `logs` to monitoring when you're troubleshooting.
 
@@ -200,7 +196,6 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces and routes. |
 | `padd` | The Pi-hole's state in one call, as PADD shows it. |
 | `queries` | The query log, and values to filter it by. |
-| `replicate` | `replicate_to_secondary`. See [Serving two Pi-holes](#serving-two-pi-holes). |
 | `search` | The rules and list entries that match a domain. |
 | `sessions` | The sessions logged in to the API. |
 | `stats` | Totals and top lists, over the last 24 hours or a time range. |
@@ -256,7 +251,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, to change blocking on both with `dns_set_blocking_on_both`, and to make changes through the primary, then sync when asked.
+- **With a secondary:** to use `insights_combined_stats` for the network, and to change blocking on both with `dns_set_blocking_on_both`.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 

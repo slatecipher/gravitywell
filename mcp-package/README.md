@@ -52,7 +52,7 @@ In Claude Desktop, open the new release's `gravitywell-mcp.mcpb`.
 
 ## Use two Pi-holes
 
-With a second Pi-hole, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both, and copy the first's rules and settings to the second.
+With a second Pi-hole, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both.
 
 Fill in the second Pi-hole in Claude Desktop's form, save it with `gravitywell setup`, or set `PIHOLE_SECONDARY_URL` and `PIHOLE_SECONDARY_PASSWORD`.
 

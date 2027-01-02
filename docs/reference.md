@@ -6,7 +6,6 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 |---|---|
 | [`PiHole`, `AsyncPiHole`](#clients) | The sync and async clients. |
 | [`PiHoleAuth`](#clients) | The login, for a client's `auth=`. |
-| [`replicate`, `areplicate`](#two-pi-holes) | Copy a primary's rules, lists and settings to a secondary. |
 | [`combine_stats`, `acombine_stats`](#two-pi-holes) | Combine several Pi-holes' statistics. |
 | [`PIHOLE_VERSIONS`, `__version__`](#versions) | The Pi-hole release gravitywell was modeled on, and gravitywell's own version. |
 | [`gravitywell.models`](#models) | The models of request and response bodies. |
@@ -64,56 +63,6 @@ clients call it in the event loop, so it should be quick.
 <!-- /api -->
 
 ## Two Pi-holes
-
-See [Copying a primary to a secondary](connecting.md#copying-a-primary-to-a-secondary). `areplicate` takes `AsyncPiHole` clients, and is otherwise the same. Neither is an AI tool.
-
-<!-- api: gravitywell.replicate -->
-
-```py
-replicate(
-    primary: PiHole,
-    secondary: PiHole,
-    *,
-    update_gravity: bool = True,
-) -> ReplicationReport
-```
-
-Copy the primary Pi-hole's rules, lists and settings to the secondary.
-
-It copies them once, as they are when it runs: the secondary doesn't follow
-later changes, so call it again after them. It restores the primary's
-groups, lists, domain rules and clients onto the secondary, replacing its
-own, from a Teleporter backup that never leaves memory. It updates the
-secondary's gravity, so the lists' domains take effect, then copies the
-primary's `dns`, `resolver` and `database` settings, such as local DNS
-records and upstreams, in one change. The secondary keeps its passwords, web
-server, DHCP and NTP settings, the settings of its own machine
-(`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
-`dns.hostRecord`), whether it's blocking (`dns.blocking.active`), and
-those an environment variable sets on it.
-
-It never changes the primary, and reads both Pi-holes before it changes
-the secondary, so a failed read leaves the secondary as it was. The
-restore restarts the secondary's FTL, which it waits for, and a settings
-change may restart it again: each pauses its DNS for a few seconds. With
-application passwords, both Pi-holes need `webserver.api.app_sudo` on: the
-backup and the restore answer 403 without it.
-
-| Argument | Description |
-|---|---|
-| `primary` | The Pi-hole to copy from. It's only read. |
-| `secondary` | The Pi-hole to copy to. |
-| `update_gravity` | Whether to update the secondary's gravity after restoring the lists, which takes seconds to minutes. Without it, a list the secondary didn't have blocks nothing until its next update. |
-
-Returns the tables restored, the settings changed and skipped, and the gravity
-update.
-
-| Error | Raised |
-|---|---|
-| `clientx.StatusError` | If a Pi-hole answers with an error, its `body` an `ErrorResponse`. A failure after the restore leaves the secondary's gravity tables replaced. |
-| `TimeoutError` | If the secondary doesn't restart within a minute of the restore. |
-
-<!-- /api -->
 
 See [Combining two Pi-holes' statistics](statistics.md#combining-two-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
 
@@ -342,15 +291,13 @@ It registers the tools of the areas named, or of every area, that `access`
 allows. With a `secondary`, it also registers `insights_combined_stats`, in
 the `insights` area, which combines both Pi-holes' statistics, and with
 `Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
-turns blocking on or off on both, and `replicate_to_secondary`, in the
-`replicate` area, which copies `api`'s rules, lists and DNS settings to
-the secondary when called. The server closes the clients, logging out,
-when it stops.
+turns blocking on or off on both. The server closes the clients, logging
+out, when it stops.
 
 | Argument | Description |
 |---|---|
 | `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with, change blocking on, and replicate `api` onto. |
+| `secondary` | A client for a secondary Pi-hole, to combine statistics with, and change blocking on. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
@@ -373,7 +320,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both` and `replicate_to_secondary`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both`. |
 
 <!-- /api -->
 
@@ -391,7 +338,6 @@ The options before the command choose the Pi-holes for every command: the saved 
 |---|---|
 | `setup [--pihole primary\|secondary]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates one. See [Saving your Pi-holes](connecting.md#saving-your-pi-holes). |
 | `trust [HOST] [--port PORT] [--save primary\|secondary]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](connecting.md#pinning-its-key). |
-| `replicate [--no-gravity]` | Copies the saved primary to the saved secondary, once, and prints what it copied. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes). |
 | `mcp [--pihole …] [--access …] [--areas LIST] [--http [HOST][:PORT]]` | Serves the AI tools over MCP. See [MCP server](mcp.md). |
 
 ## Reading the method tables

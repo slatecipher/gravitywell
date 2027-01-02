@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.insights.check_health()` says when a timed pause leaves blocking on for some clients or groups.
 - `api.config.update()` refuses `dns.upstreamCA`, a setting Pi-hole v7 adds: the Pi-hole accepts a path that doesn't exist, and then refuses every lookup that needs an encrypted upstream server. `update_unchecked()` still changes it.
 
+### Removed
+
+- **Breaking:** `replicate()`, `areplicate()` and `ReplicationReport`, the `gravitywell replicate` command, and the MCP server's `replicate_to_secondary` tool with its `replicate` area. To keep Pi-holes the same, put them in a cluster with `api.cluster`.
+
 ### Fixed
 
 - `api.insights.explain_client()` lists the narrowest subnet first when several hold the client, as Pi-hole uses that one's groups. It kept the order the Pi-hole returned them in.

@@ -77,7 +77,7 @@ Each figure is combined the way it can be:
 Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
 
 > [!NOTE]
-> After a restart, such as after `replicate()`, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
+> After a restart, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
 
 ## Seeing activity over time
 

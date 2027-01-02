@@ -16,7 +16,6 @@ import click
 from gravitywell._cli.errors import PiHoleGroup
 from gravitywell._cli.mcp import mcp_command
 from gravitywell._cli.pi_holes import PiHoles, Source
-from gravitywell._cli.replicate import replicate_command
 from gravitywell._cli.setup import setup_command
 from gravitywell._cli.trust import trust_command
 
@@ -52,5 +51,4 @@ def cli(ctx: click.Context, config: Path | None, env: bool, env_file: Path | Non
 
 cli.add_command(setup_command)
 cli.add_command(trust_command)
-cli.add_command(replicate_command)
 cli.add_command(mcp_command)

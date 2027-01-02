@@ -121,7 +121,7 @@ for config in load_config():  # the primary, then the secondary
 From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes).
 
 > [!NOTE]
-> Syncing the Pi-holes never copies blocking, so a pause stays on the Pi-hole you paused.
+> A [cluster](clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.
 
 ## Blocking or allowing a domain
 

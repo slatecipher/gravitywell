@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner, Result
 from clientx import StatusError
 
-from gravitywell import PiHole
+from gravitywell import AsyncPiHole
 from gravitywell._cli import cli
 from gravitywell._cli.pi_holes import PiHoles, pass_pi_holes
 from gravitywell.models import ErrorResponse, SessionResponse
@@ -55,7 +55,7 @@ def probe() -> Iterator[Probe]:
 
 
 def primary_url(pi_holes: PiHoles) -> str:
-    api = pi_holes.primary()
+    api, _ = pi_holes.for_server("primary")
     return f"{api.base_url} {api.auth._password}"  # pyright: ignore[reportAttributeAccessIssue]
 
 
@@ -100,7 +100,7 @@ def test_an_env_file_leaves_the_environment_as_it_was(tmp_path: Path, probe: Pro
     env_file.write_text("PIHOLE_URL=http://file.lan\nPIHOLE_PASSWORD=secret\n", encoding="utf-8")
 
     def password_in_the_environment(pi_holes: PiHoles) -> str:
-        pi_holes.primary()
+        pi_holes.for_server("primary")
         return repr(os.environ.get("PIHOLE_PASSWORD"))
 
     result = probe(password_in_the_environment, "--env-file", str(env_file))
@@ -151,11 +151,11 @@ def test_env_says_what_to_fix_in_the_environment(env: dict[str, str | None], mes
 def test_env_reads_pihole_verify(value: str, verify: bool, monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
     passed: list[object] = []
 
-    def pi_hole(url: str, *, auth: object, verify: object) -> PiHole:
+    def pi_hole(url: str, *, auth: object, verify: object) -> AsyncPiHole:
         passed.append(verify)
-        return PiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
+        return AsyncPiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
 
-    monkeypatch.setattr("gravitywell._cli.pi_holes.PiHole", pi_hole)
+    monkeypatch.setattr("gravitywell._cli.pi_holes.AsyncPiHole", pi_hole)
 
     probe(primary_url, "--env", env=ENV | {"PIHOLE_VERIFY": value})
 
@@ -196,45 +196,9 @@ def test_nothing_is_read_until_a_subcommand_asks(write_config: WriteConfig, prob
     assert result.output == "asked for nothing\n", result.output
 
 
-def test_the_clients_close_when_the_subcommand_ends(write_config: WriteConfig, probe: Probe) -> None:
-    write_config(PRIMARY + SECONDARY, primary="saved-password", secondary="saved-password")
-    clients: list[PiHole] = []
-
-    probe(lambda pi_holes: clients.extend(pi_holes.pair()))
-
-    assert [client.is_closed for client in clients] == [True, True]
-
-
-def test_pair_gives_the_primary_then_the_secondary(write_config: WriteConfig, probe: Probe) -> None:
-    write_config(PRIMARY + SECONDARY, primary="saved-password", secondary="saved-password")
-
-    result = probe(lambda pi_holes: [str(api.base_url) for api in pi_holes.pair()])
-
-    assert result.output == "['http://primary.lan/api/', 'http://secondary.lan/api/']\n", result.output
-
-
-@pytest.mark.parametrize(
-    ("args", "config", "message"),
-    [
-        pytest.param([], PRIMARY, "gravitywell probe needs a secondary: save one", id="no secondary saved"),
-        pytest.param(["--env"], None, "gravitywell probe needs a secondary: set PIHOLE_SECONDARY_URL and", id="env"),
-    ],
-)
-def test_pair_needs_a_secondary(
-    args: list[str], config: str | None, message: str, write_config: WriteConfig, probe: Probe
-) -> None:
-    if config is not None:
-        write_config(config, primary="saved-password")
-
-    result = probe(lambda pi_holes: pi_holes.pair(), *args, env=ENV)
-
-    assert result.exit_code == 2
-    assert message in result.output
-
-
 def test_env_names_a_secondary_with_its_own_password(probe: Probe) -> None:
     def both(pi_holes: PiHoles) -> list[str]:
-        return [f"{api.base_url} {api.auth._password}" for api in pi_holes.pair()]  # pyright: ignore[reportAttributeAccessIssue]
+        return [f"{api.base_url} {api.auth._password}" for api in pi_holes.for_server("primary") if api]  # pyright: ignore[reportAttributeAccessIssue]
 
     result = probe(both, "--env", env=ENV | SECONDARY_ENV)
 
@@ -281,7 +245,7 @@ def test_the_folder_is_the_saved_one_and_not_the_environment_s(config_dir: Path,
         pytest.param("secondary", PRIMARY + SECONDARY, "http://secondary.lan/api/ None", id="secondary alone"),
     ],
 )
-def test_the_server_gets_the_pi_hole_to_serve_and_one_to_replicate_onto(
+def test_the_server_gets_the_pi_hole_to_serve_and_a_secondary(
     pihole: str, config: str, served: str, write_config: WriteConfig, probe: Probe
 ) -> None:
     write_config(config, primary="saved-password", secondary="saved-password")
@@ -400,11 +364,11 @@ def test_other_errors_go_through(probe: Probe) -> None:
 def test_env_pins_pihole_key_pin(monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
     passed: list[object] = []
 
-    def pi_hole(url: str, *, auth: object, verify: object) -> PiHole:
+    def pi_hole(url: str, *, auth: object, verify: object) -> AsyncPiHole:
         passed.append(verify)
-        return PiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
+        return AsyncPiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
 
-    monkeypatch.setattr("gravitywell._cli.pi_holes.PiHole", pi_hole)
+    monkeypatch.setattr("gravitywell._cli.pi_holes.AsyncPiHole", pi_hole)
 
     result = probe(primary_url, "--env", env=ENV | {"PIHOLE_KEY_PIN": PIN})
 

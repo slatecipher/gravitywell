@@ -5,8 +5,8 @@ subcommand takes it with `@pass_pi_holes`:
 
     @click.command()
     @pass_pi_holes
-    def replicate_command(pi_holes: PiHoles) -> None:
-        primary, secondary = pi_holes.pair()
+    def mcp_command(pi_holes: PiHoles) -> None:
+        api, secondary = pi_holes.for_server("primary")
         ...
 
 It reads nothing until a subcommand asks, so `setup` and `--help` work with
@@ -22,7 +22,7 @@ from typing import Literal
 
 import click
 
-from gravitywell import AsyncPiHole, PiHole, PiHoleAuth
+from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._config import (
     CONFIG_FILE,
     CREDENTIALS_FILE,
@@ -66,8 +66,8 @@ class Source:
 class PiHoles:
     """The Pi-holes the root command's options choose, as ready clients.
 
-    Sync clients close, logging out, when the subcommand ends. Async clients
-    are the caller's to close, as an MCP server closes its own when it stops.
+    They're the caller's to close, as an MCP server closes its own when it
+    stops.
     """
 
     def __init__(self, source: Source) -> None:
@@ -96,37 +96,19 @@ class PiHoles:
         directory = self.directory
         return _load_saved(directory, lambda: load_saved(directory=directory))
 
-    def primary(self) -> PiHole:
-        """Return a client for the primary, or the environment's Pi-hole."""
-        client = _client(self._configs.primary)
-        return _closed_at_end(client)
-
-    def pair(self) -> tuple[PiHole, PiHole]:
-        """Return clients for the primary and the secondary.
-
-        Raises:
-            click.UsageError: If no secondary is saved, or the environment
-                names none.
-        """
-        secondary = self._configs.secondary
-        if secondary is None:
-            raise click.UsageError(f"{_command()} needs a secondary: {self._add_secondary}.")
-        return self.primary(), _closed_at_end(_client(secondary))
-
     def for_server(self, pihole: Literal["primary", "secondary"]) -> tuple[AsyncPiHole, AsyncPiHole | None]:
-        """Return async clients: the Pi-hole to serve, and a replica, if any.
+        """Return async clients: the one to serve, and a secondary, if any.
 
         The second is the secondary when serving the primary and there is one,
-        else `None`: a secondary served alone has nothing to replicate onto.
-        The caller closes both.
+        else `None`: a secondary is served alone. The caller closes both.
 
         Raises:
             click.UsageError: For the secondary, if there is none.
         """
         if pihole == "primary":
             configs = self._configs
-            replica = None if configs.secondary is None else _async_client(configs.secondary)
-            return _async_client(configs.primary), replica
+            other = None if configs.secondary is None else _async_client(configs.secondary)
+            return _async_client(configs.primary), other
         secondary = self._configs.secondary
         if secondary is None:
             raise click.UsageError(f"There's no secondary to serve: {self._add_secondary}.")
@@ -157,17 +139,8 @@ pass_pi_holes = click.make_pass_decorator(PiHoles)
 
 
 def _command() -> str:
-    """Return the running command's name, such as `gravitywell replicate`."""
+    """Return the running command's name, such as `gravitywell trust`."""
     return click.get_current_context().command_path
-
-
-def _closed_at_end(client: PiHole) -> PiHole:
-    """Close `client`, logging out, when the subcommand ends."""
-    return click.get_current_context().with_resource(client)
-
-
-def _client(config: PiHoleConfig) -> PiHole:
-    return PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify)
 
 
 def _async_client(config: PiHoleConfig) -> AsyncPiHole:

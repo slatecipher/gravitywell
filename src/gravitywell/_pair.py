@@ -15,14 +15,12 @@ from pydantic import Field
 
 from gravitywell._client import AsyncPiHole
 from gravitywell._combine import acombine_stats, reason
-from gravitywell._replicate import areplicate
 from gravitywell.models import (
     BlockingFailure,
     BlockingResponse,
     BothBlocking,
     CombinedStats,
     PiHoleBlocking,
-    ReplicationReport,
 )
 
 _COMBINED = "insights_combined_stats"
@@ -30,7 +28,6 @@ _BLOCKING = "dns_set_blocking_on_both"
 
 type _Role = Literal["primary", "secondary"]
 _ROLES: tuple[_Role, _Role] = ("primary", "secondary")
-_REPLICATE = "replicate_to_secondary"
 
 
 class PiHolePair(AsyncToolSet):
@@ -111,50 +108,3 @@ class PiHolePair(AsyncToolSet):
             else:
                 result.failed.append(BlockingFailure(pihole=role, error=f"It {reason(reply)}."))
         return result
-
-    @tool(destructive=True, idempotent=True, tags=["replicate"])
-    async def replicate_to_secondary(self, update_gravity: bool = True) -> ReplicationReport:
-        """Copy this Pi-hole's rules, lists and DNS settings to the secondary.
-
-        Use it when the user asks to sync the Pi-holes, such as after changing
-        this Pi-hole's domain rules, lists, groups, clients or DNS settings. It
-        copies them as they are now: the secondary doesn't follow later
-        changes, so call it again after them. It replaces the secondary's
-        groups, lists, domain rules and clients with this Pi-hole's, and sets
-        its `dns`, `resolver` and `database` settings, such as local DNS
-        records and upstreams, to this Pi-hole's. The secondary keeps its own
-        passwords, web server, DHCP and NTP settings, the interface, port,
-        listening mode and reply addresses of its DNS server, and settings an
-        environment variable sets there, which the result lists as skipped. It
-        never changes this Pi-hole. The secondary's DNS pauses for a few
-        seconds while FTL restarts, and the gravity update takes up to a few
-        minutes. With application passwords, both Pi-holes need
-        `webserver.api.app_sudo` on, or it fails with an error (403).
-
-        Args:
-            update_gravity: Whether to update the secondary's gravity
-                afterwards, so lists it didn't have take effect. Without it,
-                they block nothing there until its next update.
-        """
-        try:
-            return await areplicate(self.primary, self.secondary, update_gravity=update_gravity)
-        except HTTPStatusError as error:
-            status = error.response.status_code
-            if status == 403:
-                raise ToolError(
-                    f"The {self._which(error)} Pi-hole refused it (403). With application passwords, both Pi-holes "
-                    "need `webserver.api.app_sudo` on.",
-                    tool=_REPLICATE,
-                ) from error
-            raise ToolError(
-                f"The {self._which(error)} Pi-hole answered with an error ({status}).", tool=_REPLICATE
-            ) from error
-        except RequestError as error:
-            raise ToolError(
-                f"Couldn't reach the {self._which(error)} Pi-hole ({type(error).__name__}).", tool=_REPLICATE
-            ) from error
-        except TimeoutError as error:
-            raise ToolError(str(error), tool=_REPLICATE) from error
-
-    def _which(self, error: HTTPStatusError | RequestError) -> str:
-        return "secondary" if error.request.url.host == self.secondary.base_url.host else "primary"

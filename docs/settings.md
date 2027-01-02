@@ -146,7 +146,7 @@ If the servers changed since, the Pi-hole answers 412 and saves nothing. `settin
 
 ### Changing a setting without the checks
 
-Code that knows what it's changing, such as [`replicate()`](connecting.md#copying-a-primary-to-a-secondary), can call `update_unchecked(changes)`. It sends the same change without gravitywell's checks, so it takes any setting.
+Code that knows what it's changing can call `update_unchecked(changes)`. It sends the same change without gravitywell's checks, so it takes any setting.
 
 It isn't an AI tool, so a model never gets it.
 
