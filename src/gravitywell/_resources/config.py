@@ -12,7 +12,7 @@ import ipaddress
 import re
 from typing import Annotated, Any, cast
 
-from clientx import ArgumentError, AsyncResource, Json, Query, Resource, Response, Send, method
+from clientx import ArgumentError, AsyncResource, Header, Json, Query, Resource, Response, Send, method
 from clientx.tools import tool
 from pydantic import Field, JsonValue
 
@@ -66,7 +66,12 @@ def _decode_cname_records(response: Response) -> CnameRecordsResponse:
 
 def _decode_upstream_servers(response: Response) -> UpstreamServersResponse:
     took, servers = _setting(response, "dns", "upstreams")
-    return UpstreamServersResponse(took=took, servers=servers)
+    return UpstreamServersResponse(took=took, servers=servers, etag=response.headers.get("ETag", ""))
+
+
+def _decode_detailed(response: Response) -> tuple[dict[str, Any], str]:
+    """Return a config response's body, and its ETag."""
+    return response.json(), response.headers.get("ETag", "")
 
 
 def _decode_host_entries(response: Response) -> list[str]:
@@ -204,6 +209,38 @@ def _check_settings_exist(config: dict[str, Any], changes: dict[str, JsonValue])
             )
 
 
+# An `etag` of `settings`: the key it read, then Pi-hole's own ETag. Pi-hole
+# compares an ETag with the part of the config at the request's path, so
+# `update` needs the key to send it to the same path.
+_SETTINGS_ETAG = re.compile(r"(?P<key>[\w.]+):(?P<tag>.+)")
+
+
+def _split_etag(etag: str, changes: dict[str, JsonValue]) -> tuple[str, str]:
+    """Return an etag's key and Pi-hole's ETag, or raise `ArgumentError`.
+
+    It refuses an etag that isn't from `settings`, and changes outside what it
+    covers, which Pi-hole would refuse too.
+    """
+    match = _SETTINGS_ETAG.fullmatch(etag)
+    if match is None:
+        raise ArgumentError("Not an `etag` that reading the settings returned.", parameter="etag")
+    root = match["key"]
+    for key in changes:
+        if not _under(key, root):
+            raise ArgumentError(
+                f"`{key}` is outside `{root}`, which this `etag` covers. Read a topic that holds every setting to "
+                "change, or change them one topic at a time.",
+                parameter="etag",
+            )
+    return root, match["tag"]
+
+
+def _check_upstreams_etag(etag: str | None) -> None:
+    """Raise `ArgumentError` if the etag isn't from `upstreams`."""
+    if etag is not None and (not etag or _SETTINGS_ETAG.fullmatch(etag)):
+        raise ArgumentError("Not an `etag` that reading the upstream servers returned.", parameter="etag")
+
+
 def _nested(changes: dict[str, JsonValue]) -> dict[str, object]:
     """Nest dotted keys as Pi-hole's config does: `dns.dnssec` in `dns`."""
     config: dict[str, object] = {}
@@ -228,7 +265,8 @@ def _config_settings(node: dict[str, Any], key: str) -> list[ConfigSetting]:
     return [setting for name, child in node.items() for setting in _config_settings(child, f"{key}.{name}")]
 
 
-def _config_settings_response(body: dict[str, Any], key: str) -> ConfigSettingsResponse:
+def _config_settings_response(reply: tuple[dict[str, Any], str], key: str) -> ConfigSettingsResponse:
+    body, tag = reply
     node = _lookup(body["config"], key)
     if not isinstance(node, dict):
         raise ArgumentError(
@@ -236,11 +274,17 @@ def _config_settings_response(body: dict[str, Any], key: str) -> ConfigSettingsR
             "`debug`.",
             parameter="key",
         )
-    return ConfigSettingsResponse(took=body["took"], settings=_config_settings(cast("dict[str, Any]", node), key))
+    settings = _config_settings(cast("dict[str, Any]", node), key)
+    return ConfigSettingsResponse(took=body["took"], settings=settings, etag=f"{key}:{tag}")
 
 
 def _changed_settings_response(body: dict[str, Any], changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
     settings = {key: _lookup(body["config"], key) for key in changes}
+    return ChangedSettingsResponse.model_validate({"took": body["took"], "settings": settings})
+
+
+def _changed_detailed_response(body: dict[str, Any], changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
+    settings = {key: _lookup(body["config"], f"{key}.value") for key in changes}
     return ChangedSettingsResponse.model_validate({"took": body["took"], "settings": settings})
 
 
@@ -344,9 +388,11 @@ class Config(Resource, prefix="/config", tags=["config"]):
     @method.delete("/dns/cnameRecords/{entry}")
     def _delete_cname(self, entry: str) -> None: ...
 
-    @method.patch("", decoder=_decode_upstream_servers)
+    @method.patch("/dns/upstreams", decoder=_decode_upstream_servers)
     def _patch_upstreams(
-        self, config: Annotated[dict[str, object], Json(), Send(embed=True)]
+        self,
+        config: Annotated[dict[str, object], Json(), Send(embed=True)],
+        etag: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> UpstreamServersResponse: ...
 
     @method.get("/dns/hosts", decoder=_decode_dns_records)
@@ -453,7 +499,9 @@ class Config(Resource, prefix="/config", tags=["config"]):
         ...
 
     @tool(destructive=True, idempotent=True)
-    def set_upstreams(self, servers: Annotated[list[str], Field(min_length=1)]) -> UpstreamServersResponse:
+    def set_upstreams(
+        self, servers: Annotated[list[str], Field(min_length=1)], etag: str | None = None
+    ) -> UpstreamServersResponse:
         """Replace the upstream DNS servers the Pi-hole forwards queries to.
 
         Use it to switch providers, such as to Quad9's `9.9.9.9` and
@@ -461,7 +509,9 @@ class Config(Resource, prefix="/config", tags=["config"]):
         The list replaces the current one: to add a server, pass the current
         ones too. FTL restarts to apply it, so DNS and the API pause for a
         second or two. An invalid server answers with an error (400), and an
-        empty list is refused.
+        empty list is refused. With `etag`, if the list changed since it was
+        read, it answers with an error (412) and changes nothing: read it
+        again, and include what changed.
         With an application password, it answers with an error (403) unless
         the Pi-hole's `webserver.api.app_sudo` setting is on.
 
@@ -473,12 +523,26 @@ class Config(Resource, prefix="/config", tags=["config"]):
                 its certificate before its IP address, such as
                 `tls://dns.quad9.net@9.9.9.9` or
                 `https://dns.quad9.net@9.9.9.9/dns-query`.
+            etag: The `etag` that reading the upstream servers returned, so a
+                change made since isn't overwritten. Give it whenever the new
+                list is based on the current one.
         """
         _check_servers(servers)
-        return self._patch_upstreams({"dns": {"upstreams": servers}})
+        _check_upstreams_etag(etag)
+        return self._patch_upstreams({"dns": {"upstreams": servers}}, etag)
 
-    @method.get("/{element}")
-    def _detailed(self, element: str, detailed: Annotated[bool, Query()] = True) -> dict[str, Any]: ...
+    @method.get("/{element}", decoder=_decode_detailed)
+    def _detailed(self, element: str, detailed: Annotated[bool, Query()] = True) -> tuple[dict[str, Any], str]: ...
+
+    # Pi-hole's ETag depends on `detailed`, so it matches `_detailed`'s.
+    @method.patch("/{element}")
+    def _patch_detailed(
+        self,
+        element: str,
+        config: Annotated[dict[str, object], Json(), Send(embed=True)],
+        etag: Annotated[str, Header(alias="If-Match")],
+        detailed: Annotated[bool, Query()] = True,
+    ) -> dict[str, Any]: ...
 
     @method.get("")
     def _config_values(self) -> dict[str, Any]: ...
@@ -525,7 +589,9 @@ class Config(Resource, prefix="/config", tags=["config"]):
         return _config_settings_response(self._detailed(key.replace(".", "/")), key)
 
     @tool(destructive=True, idempotent=True)
-    def update(self, changes: Annotated[dict[str, JsonValue], Field(min_length=1)]) -> ChangedSettingsResponse:
+    def update(
+        self, changes: Annotated[dict[str, JsonValue], Field(min_length=1)], etag: str | None = None
+    ) -> ChangedSettingsResponse:
         """Change one or more Pi-hole settings at once, all or none.
 
         Read them with `settings` first, for the values they allow. Pi-hole
@@ -539,16 +605,26 @@ class Config(Resource, prefix="/config", tags=["config"]):
         methods of their own: local DNS and CNAME records, upstreams, reverse
         servers and static leases. Turning the DHCP server on (`dhcp.active`)
         where the router serves DHCP too gives devices conflicting addresses:
-        turn the router's off first.
+        turn the router's off first. With `etag`, if anything it covers
+        changed since it was read, it answers with an error (412) and changes
+        nothing: read the settings again before retrying.
         With an application password, it answers with an error (403) unless
         the Pi-hole's `webserver.api.app_sudo` setting is on.
 
         Args:
             changes: The new values by dotted key, such as
                 `{"dns.dnssec": true, "misc.privacylevel": 1}`.
+            etag: The `etag` that reading the settings returned, so a change
+                made since isn't overwritten. It covers the key that was read,
+                such as `dns`, and every setting changed must be under it.
         """
         _check_changes(changes)
+        scope = None if etag is None else _split_etag(etag, changes)
         _check_settings_exist(self._config_values()["config"], changes)
+        if scope is not None:
+            key, tag = scope
+            body = self._patch_detailed(key.replace(".", "/"), _nested(changes), tag)
+            return _changed_detailed_response(body, changes)
         return _changed_settings_response(self._patch_values(_nested(changes)), changes)
 
     def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
@@ -707,9 +783,11 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
     @method.delete("/dns/cnameRecords/{entry}")
     async def _delete_cname(self, entry: str) -> None: ...
 
-    @method.patch("", decoder=_decode_upstream_servers)
+    @method.patch("/dns/upstreams", decoder=_decode_upstream_servers)
     async def _patch_upstreams(
-        self, config: Annotated[dict[str, object], Json(), Send(embed=True)]
+        self,
+        config: Annotated[dict[str, object], Json(), Send(embed=True)],
+        etag: Annotated[str | None, Header(alias="If-Match")] = None,
     ) -> UpstreamServersResponse: ...
 
     @method.get("/dns/hosts", decoder=_decode_dns_records)
@@ -816,7 +894,9 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         ...
 
     @tool(destructive=True, idempotent=True)
-    async def set_upstreams(self, servers: Annotated[list[str], Field(min_length=1)]) -> UpstreamServersResponse:
+    async def set_upstreams(
+        self, servers: Annotated[list[str], Field(min_length=1)], etag: str | None = None
+    ) -> UpstreamServersResponse:
         """Replace the upstream DNS servers the Pi-hole forwards queries to.
 
         Use it to switch providers, such as to Quad9's `9.9.9.9` and
@@ -824,7 +904,9 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         The list replaces the current one: to add a server, pass the current
         ones too. FTL restarts to apply it, so DNS and the API pause for a
         second or two. An invalid server answers with an error (400), and an
-        empty list is refused.
+        empty list is refused. With `etag`, if the list changed since it was
+        read, it answers with an error (412) and changes nothing: read it
+        again, and include what changed.
         With an application password, it answers with an error (403) unless
         the Pi-hole's `webserver.api.app_sudo` setting is on.
 
@@ -836,12 +918,28 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
                 its certificate before its IP address, such as
                 `tls://dns.quad9.net@9.9.9.9` or
                 `https://dns.quad9.net@9.9.9.9/dns-query`.
+            etag: The `etag` that reading the upstream servers returned, so a
+                change made since isn't overwritten. Give it whenever the new
+                list is based on the current one.
         """
         _check_servers(servers)
-        return await self._patch_upstreams({"dns": {"upstreams": servers}})
+        _check_upstreams_etag(etag)
+        return await self._patch_upstreams({"dns": {"upstreams": servers}}, etag)
 
-    @method.get("/{element}")
-    async def _detailed(self, element: str, detailed: Annotated[bool, Query()] = True) -> dict[str, Any]: ...
+    @method.get("/{element}", decoder=_decode_detailed)
+    async def _detailed(
+        self, element: str, detailed: Annotated[bool, Query()] = True
+    ) -> tuple[dict[str, Any], str]: ...
+
+    # Pi-hole's ETag depends on `detailed`, so it matches `_detailed`'s.
+    @method.patch("/{element}")
+    async def _patch_detailed(
+        self,
+        element: str,
+        config: Annotated[dict[str, object], Json(), Send(embed=True)],
+        etag: Annotated[str, Header(alias="If-Match")],
+        detailed: Annotated[bool, Query()] = True,
+    ) -> dict[str, Any]: ...
 
     @method.get("")
     async def _config_values(self) -> dict[str, Any]: ...
@@ -888,7 +986,9 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         return _config_settings_response(await self._detailed(key.replace(".", "/")), key)
 
     @tool(destructive=True, idempotent=True)
-    async def update(self, changes: Annotated[dict[str, JsonValue], Field(min_length=1)]) -> ChangedSettingsResponse:
+    async def update(
+        self, changes: Annotated[dict[str, JsonValue], Field(min_length=1)], etag: str | None = None
+    ) -> ChangedSettingsResponse:
         """Change one or more Pi-hole settings at once, all or none.
 
         Read them with `settings` first, for the values they allow. Pi-hole
@@ -902,16 +1002,26 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
         methods of their own: local DNS and CNAME records, upstreams, reverse
         servers and static leases. Turning the DHCP server on (`dhcp.active`)
         where the router serves DHCP too gives devices conflicting addresses:
-        turn the router's off first.
+        turn the router's off first. With `etag`, if anything it covers
+        changed since it was read, it answers with an error (412) and changes
+        nothing: read the settings again before retrying.
         With an application password, it answers with an error (403) unless
         the Pi-hole's `webserver.api.app_sudo` setting is on.
 
         Args:
             changes: The new values by dotted key, such as
                 `{"dns.dnssec": true, "misc.privacylevel": 1}`.
+            etag: The `etag` that reading the settings returned, so a change
+                made since isn't overwritten. It covers the key that was read,
+                such as `dns`, and every setting changed must be under it.
         """
         _check_changes(changes)
+        scope = None if etag is None else _split_etag(etag, changes)
         _check_settings_exist((await self._config_values())["config"], changes)
+        if scope is not None:
+            key, tag = scope
+            body = await self._patch_detailed(key.replace(".", "/"), _nested(changes), tag)
+            return _changed_detailed_response(body, changes)
         return _changed_settings_response(await self._patch_values(_nested(changes)), changes)
 
     async def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
