@@ -42,8 +42,9 @@ class ClientExplanation(BaseModel):
         "hostnames and activity. `null` if the Pi-hole hasn't seen it."
     )
     clients: list[ConfiguredClient] = Field(
-        description="The client records that match it, in the order Pi-hole tries them: IP address, subnet, MAC "
-        "address, hostname, interface. The first sets its groups; with none, it's in the Default group, `0`, only."
+        description="The client records that match it, in the order Pi-hole tries them: IP address, subnet (the "
+        "narrowest first), MAC address, hostname, interface. The first sets its groups; with none, it's "
+        "in the Default group, `0`, only."
     )
     groups: dict[int, str] = Field(description=_GROUP_NAMES)
     recent_queries: list[LoggedQuery] = Field(description="Its newest queries, newest first.")

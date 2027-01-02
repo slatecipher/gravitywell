@@ -226,6 +226,7 @@ def test_explain_client_finds_the_device_and_ranks_records_as_pi_hole_tries_them
         client_record(":eth0", [3]),
         client_record("nas.lan", [2]),
         client_record("12:34:56:78:9A:BC", [2]),
+        client_record("fd00::/32", [3]),
         client_record("fd00::/64", [0]),
         client_record("fd00:0::20", [2]),
         client_record("192.168.1.99", [3]),
@@ -242,11 +243,12 @@ def test_explain_client_finds_the_device_and_ranks_records_as_pi_hole_tries_them
         explanation = api.insights.explain_client("fd00::20")
 
     assert explanation.device is not None and explanation.device.mac_vendor == "Raspberry Pi Trading Ltd"
-    # IP address, subnet, MAC address (in any case), hostname, interface; not
-    # another device's address.
+    # IP address, subnet (the narrowest first), MAC address (in any case),
+    # hostname, interface; not another device's address.
     assert [record.client for record in explanation.clients] == [
         "fd00:0::20",
         "fd00::/64",
+        "fd00::/32",
         "12:34:56:78:9A:BC",
         "nas.lan",
         ":eth0",
