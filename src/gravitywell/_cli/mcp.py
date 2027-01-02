@@ -81,10 +81,8 @@ def _is_loopback(host: str) -> bool:
 @click.command(name="mcp")
 @click.option(
     "--pihole",
-    type=click.Choice(["primary", "secondary"]),
-    default="primary",
-    show_default=True,
-    help="The Pi-hole to serve. With the primary, tools that use both are added.",
+    metavar="NAME",
+    help="Serve only this Pi-hole. Without it, the first is served, with tools that use all of them if there are more.",
 )
 @click.option(
     "--access",
@@ -110,20 +108,20 @@ def _is_loopback(host: str) -> bool:
 @pass_pi_holes
 def mcp_command(
     pi_holes: PiHoles,
-    pihole: Literal["primary", "secondary"],
+    pihole: str | None,
     access: Literal["read", "write", "destructive"],
     areas: list[str] | None,
     address: tuple[str, int] | None,
 ) -> None:
     """Serve gravitywell's AI tools for a Pi-hole over MCP.
 
-    It serves the saved primary, or the saved Pi-hole --pihole names, or with
+    It serves the first saved Pi-hole, or the one --pihole names, or with
     gravitywell --env, the one PIHOLE_URL names, with PIHOLE_PASSWORD, an
     application password: the password is never an option, to keep it out of
     process listings. It serves only read-only tools unless --access allows
-    more. Serving the primary of two, it adds tools that use both, such as
-    insights_combined_stats. PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD
-    name a secondary. It needs the mcp extra.
+    more. With more than one Pi-hole, and without --pihole, it adds tools that
+    use all of them, such as insights_combined_stats. PIHOLE_SECONDARY_URL and
+    PIHOLE_SECONDARY_PASSWORD name a second with --env. It needs the mcp extra.
     """
     try:
         from gravitywell.mcp import Access, create_server  # noqa: PLC0415 - FastMCP only when the server runs.
@@ -132,9 +130,9 @@ def mcp_command(
             raise
         raise click.ClickException(_NO_EXTRA) from error
     # The server closes the clients when it stops.
-    api, secondary = pi_holes.for_server(pihole)
+    api, others = pi_holes.for_server(pihole)
     try:
-        server = create_server(api, secondary=secondary, areas=areas, access=Access(access))
+        server = create_server(api, others=others, areas=areas, access=Access(access))
     except ValueError as error:
         raise click.BadParameter(str(error), param_hint="--areas") from error
 

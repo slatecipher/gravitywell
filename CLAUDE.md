@@ -44,7 +44,7 @@ Each module's docstring holds its rules:
 | `_resources/config.py` | The settings allowlist, and the typed list settings |
 | `_resources/logs.py` | Redacting session IDs from logs |
 | `models/` | One private module per area, all re-exported from `gravitywell.models` |
-| `_pair.py` | The tools that use both Pi-holes, on a `PiHolePair` tool set |
+| `_several.py` | The tools that use every Pi-hole, on a `SeveralPiHoles` tool set |
 | `_tls.py` | Key pins and certificates, and FTL's 45-day renewal |
 | `_config.py` | The saved files, the folder order, and loading and saving them |
 | `_cli/` | The `gravitywell` command: `pi_holes.py`'s `PiHoles` hands out Pi-holes, and `errors.py` makes errors one line |

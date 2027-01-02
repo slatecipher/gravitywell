@@ -1,11 +1,12 @@
 """`gravitywell setup`, which saves the Pi-holes to use, or updates them.
 
-It saves a primary Pi-hole, and optionally a secondary, which
+It saves any number, each with a name, which
 `gravitywell.config.load_config()` loads. With Pi-holes saved, each question
 offers the saved answer, so Enter keeps it.
 """
 
 import ssl
+from collections.abc import Collection
 from pathlib import Path
 
 import click
@@ -19,10 +20,10 @@ from gravitywell._cli.trust import choose_pin, show_certificate
 from gravitywell._config import (
     CONFIG_FILE,
     CREDENTIALS_FILE,
+    NAME_RULE,
     KeyPin,
-    PiHoleName,
     SavedPiHole,
-    SavedPiHoles,
+    is_valid_name,
     is_valid_url,
     save_config,
     ssl_context,
@@ -31,19 +32,27 @@ from gravitywell._tls import pihole_key
 
 type Check = bool | Path | KeyPin
 
+# The name offered for the first Pi-hole, for a network with only one.
+_FIRST_NAME = "pihole"
+
+
+def _name_option(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    return None if value is None else _parse_name(value)
+
 
 @click.command(name="setup")
 @click.option(
     "--pihole",
-    type=click.Choice(["primary", "secondary"]),
-    help="Update only this saved Pi-hole, keeping the other as saved.",
+    metavar="NAME",
+    callback=_name_option,
+    help="Update or add only the Pi-hole of this name, keeping the others as saved.",
 )
 @pass_pi_holes
-def setup_command(pi_holes: PiHoles, pihole: PiHoleName | None) -> None:
-    """Save a primary Pi-hole, and optionally a secondary, or update them.
+def setup_command(pi_holes: PiHoles, pihole: str | None) -> None:
+    """Save your Pi-holes, each with a name, or update them.
 
-    It asks for each Pi-hole's URL and application password, logs in to check
-    them, and saves them. For an https:// URL, it shows the Pi-hole's
+    It asks for each Pi-hole's name, URL and application password, logs in to
+    check them, and saves them. For an https:// URL, it shows the Pi-hole's
     certificate and offers to trust its key, else asks how to check it. It
     saves the URLs and checks in config.toml, and the passwords in
     credentials.toml, which only you can read. It saves them in the folder
@@ -52,54 +61,79 @@ def setup_command(pi_holes: PiHoles, pihole: PiHoleName | None) -> None:
     commands and gravitywell.config.load_config() read them.
 
     With Pi-holes saved, each question offers the saved answer: press Enter
-    to keep it, as for a password that hasn't changed. --pihole updates one
-    Pi-hole and keeps the other.
+    to keep it, as for a password that hasn't changed. --pihole updates or
+    adds one Pi-hole and keeps the others.
     """
     directory = pi_holes.directory
     saved = _saved(pi_holes)
-    if pihole is not None:
-        if saved is None:
-            raise click.UsageError(f"No Pi-hole is saved in {directory}: run `gravitywell setup` first.")
-        primary = _ask("primary", saved.primary, directory) if pihole == "primary" else saved.primary
-        secondary = _ask("secondary", saved.secondary, directory) if pihole == "secondary" else saved.secondary
-    else:
-        if saved is not None:
-            click.confirm(f"Pi-holes are saved in {directory}. Update them?", default=True, abort=True)
-        primary = _ask("primary", saved and saved.primary, directory)
-        secondary = _ask_secondary(saved and saved.secondary, directory)
-    save_config(primary, secondary, directory=directory)
+    chosen = _update_all(saved, directory) if pihole is None else _update_one(saved, pihole, directory)
+    save_config(chosen, directory=directory)
 
     click.echo(f"\nSaved {CONFIG_FILE} and {CREDENTIALS_FILE} in {directory}.")
 
 
-def _saved(pi_holes: PiHoles) -> SavedPiHoles | None:
-    """Read the saved Pi-holes, or `None` with none saved, or none readable.
+def _saved(pi_holes: PiHoles) -> list[SavedPiHole]:
+    """Read the saved Pi-holes: none with none saved, or none readable.
 
     Saved files it can't read, such as gravitywell 0.7's, can be replaced,
     once you say so.
     """
     if not (pi_holes.directory / CONFIG_FILE).exists():
-        return None
+        return []
     try:
         return pi_holes.saved()
     except click.ClickException as error:
         click.echo(error.format_message(), err=True)
         click.confirm(f"Replace the Pi-holes saved in {pi_holes.directory}?", abort=True)
-        return None
+        return []
 
 
-def _ask_secondary(saved: SavedPiHole | None, directory: Path) -> SavedPiHole | None:
-    """Ask whether to keep or add a secondary, and if so, for its settings."""
-    if saved is not None:
-        return (
-            _ask("secondary", saved, directory)
-            if click.confirm("\nKeep the secondary Pi-hole?", default=True)
-            else None
-        )
-    return _ask("secondary", None, directory) if click.confirm("\nAdd a secondary Pi-hole?", default=False) else None
+def _update_all(saved: list[SavedPiHole], directory: Path) -> list[SavedPiHole]:
+    """Ask for each saved Pi-hole's settings, then for more Pi-holes.
+
+    A single saved Pi-hole is kept without asking, and dropping every one of
+    several asks for a new one, so there's always one to save.
+    """
+    if saved:
+        click.confirm(f"Pi-holes are saved in {directory}. Update them?", default=True, abort=True)
+    chosen = [
+        _ask(pi_hole.name, pi_hole, directory)
+        for pi_hole in saved
+        if len(saved) == 1 or click.confirm(f"\nKeep the {pi_hole.name} Pi-hole?", default=True)
+    ]
+    if not chosen:
+        chosen.append(_ask(_ask_name([]), None, directory))
+    while click.confirm("\nAdd another Pi-hole?", default=False):
+        chosen.append(_ask(_ask_name([pi_hole.name for pi_hole in chosen]), None, directory))
+    return chosen
 
 
-def _ask(name: PiHoleName, saved: SavedPiHole | None, directory: Path) -> SavedPiHole:
+def _update_one(saved: list[SavedPiHole], name: str, directory: Path) -> list[SavedPiHole]:
+    """Ask for the settings of the Pi-hole of that name, saved or new.
+
+    It asks before adding one to those saved, in case the name is misspelled.
+    """
+    if any(pi_hole.name == name for pi_hole in saved):
+        return [_ask(name, pi_hole, directory) if pi_hole.name == name else pi_hole for pi_hole in saved]
+    if saved:
+        names = ", ".join(pi_hole.name for pi_hole in saved)
+        click.confirm(f"No Pi-hole is named {name}: there's {names}. Add it?", default=True, abort=True)
+    return [*saved, _ask(name, None, directory)]
+
+
+def _ask_name(taken: Collection[str]) -> str:
+    """Ask for a new Pi-hole's name, until it's one not taken."""
+
+    def parse(value: str) -> str:
+        name = _parse_name(value)
+        if name in taken:
+            raise click.BadParameter(f"There's already one named {name}.")
+        return name
+
+    return click.prompt("\nName, such as upstairs", default=None if taken else _FIRST_NAME, value_proc=parse)
+
+
+def _ask(name: str, saved: SavedPiHole | None, directory: Path) -> SavedPiHole:
     """Ask for a Pi-hole's settings until it logs in, or you save it anyway.
 
     Each question offers the saved answer, if any.
@@ -112,7 +146,7 @@ def _ask(name: PiHoleName, saved: SavedPiHole | None, directory: Path) -> SavedP
         password = _ask_password(saved and saved.password)
         problem = _check(url, password, verify, directory)
         if problem is None or click.confirm(f"{problem} Save it anyway?", default=False):
-            return SavedPiHole(url, password, verify)
+            return SavedPiHole(name, url, password, verify)
 
 
 def _ask_password(saved: str | None) -> str:
@@ -157,6 +191,13 @@ def _ask_verify(url: URL, saved: Check | None) -> Check:
         default=answer,
         value_proc=lambda value: saved if value == answer else _parse_verify(value),
     )
+
+
+def _parse_name(value: str) -> str:
+    name = value.strip()
+    if not is_valid_name(name):
+        raise click.BadParameter(f"Not a name for a Pi-hole: {NAME_RULE}")
+    return name
 
 
 def _parse_url(value: str) -> str:

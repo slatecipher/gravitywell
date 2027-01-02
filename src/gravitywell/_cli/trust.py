@@ -15,7 +15,7 @@ from cryptography.x509.oid import NameOID
 from httpx2 import URL, InvalidURL
 
 from gravitywell._cli.pi_holes import PiHoles, pass_pi_holes
-from gravitywell._config import CONFIG_FILE, KeyPin, PiHoleName, SavedPiHole, SavedPiHoles, save_config
+from gravitywell._config import CONFIG_FILE, KeyPin, save_config
 from gravitywell._tls import _certificate, expiry, key_pin, normal_pin  # pyright: ignore[reportPrivateUsage]
 
 _TRUST_QUESTION = (
@@ -102,11 +102,11 @@ def host_and_port(address: str, port: int | None) -> tuple[str, int]:
 )
 @click.option(
     "--save",
-    type=click.Choice(["primary", "secondary"]),
+    metavar="NAME",
     help="Fetch the certificate of this saved Pi-hole, at its saved URL, and save its key pin, if you trust it.",
 )
 @pass_pi_holes
-def trust_command(pi_holes: PiHoles, address: str | None, port: int | None, save: PiHoleName | None) -> None:
+def trust_command(pi_holes: PiHoles, address: str | None, port: int | None, save: str | None) -> None:
     """Print a Pi-hole's certificate key pin, or save it for a saved Pi-hole.
 
     HOST is the Pi-hole's address, such as 192.168.1.2, or its https:// URL.
@@ -116,8 +116,8 @@ def trust_command(pi_holes: PiHoles, address: str | None, port: int | None, save
     then save it with gravitywell setup, set PIHOLE_KEY_PIN for gravitywell
     --env, or pass verify=pihole_key(PIN) from gravitywell.tls.
 
-    With --save primary or --save secondary, and no HOST, it fetches that
-    saved Pi-hole's certificate, asks whether to trust its key, and saves the
+    With --save and a saved Pi-hole's name, and no HOST, it fetches that
+    Pi-hole's certificate, asks whether to trust its key, and saves the
     pin in config.toml, keeping everything else.
 
     A Pi-hole renews the certificate it made itself every 45 days by default,
@@ -131,7 +131,7 @@ def trust_command(pi_holes: PiHoles, address: str | None, port: int | None, save
         _save_pin(pi_holes, save, port)
         return
     if address is None:
-        raise click.UsageError("Give the Pi-hole's HOST, or --save primary or --save secondary for a saved Pi-hole.")
+        raise click.UsageError("Give the Pi-hole's HOST, or --save NAME for a saved Pi-hole.")
     _show(*host_and_port(address, port))
     click.echo("\nTo trust it: gravitywell setup, PIHOLE_KEY_PIN=PIN with --env, or verify=pihole_key(PIN).")
 
@@ -145,12 +145,13 @@ def _show(host: str, port: int) -> bytes:
         raise click.ClickException(f"Couldn't fetch the certificate of {host}:{port}: {why}.") from error
 
 
-def _save_pin(pi_holes: PiHoles, name: PiHoleName, port: int | None) -> None:
+def _save_pin(pi_holes: PiHoles, name: str, port: int | None) -> None:
     """Fetch a saved Pi-hole's certificate, and save its pin if trusted."""
     saved = pi_holes.saved()
-    pi_hole = saved.primary if name == "primary" else saved.secondary
+    pi_hole = next((_pi_hole for _pi_hole in saved if _pi_hole.name == name), None)
     if pi_hole is None:
-        raise click.UsageError("No secondary is saved: save one with `gravitywell setup --pihole secondary`.")
+        names = ", ".join(each.name for each in saved)
+        raise click.UsageError(f"No Pi-hole is named {name}: there's {names}.")
     if URL(pi_hole.url).scheme != "https":
         raise click.UsageError(f"The saved {name}, {pi_hole.url}, doesn't use HTTPS: it has no certificate to trust.")
     pin = choose_pin(_show(*host_and_port(pi_hole.url, port)), pi_hole.verify)
@@ -159,13 +160,6 @@ def _save_pin(pi_holes: PiHoles, name: PiHoleName, port: int | None) -> None:
         return
     if pin is pi_hole.verify:
         return
-    _replace(saved, name, dataclasses.replace(pi_hole, verify=pin), pi_holes.directory)
-    click.echo(f"\nSaved the {name}'s key pin in {pi_holes.directory / CONFIG_FILE}.")
-
-
-def _replace(saved: SavedPiHoles, name: PiHoleName, pi_hole: SavedPiHole, directory: Path) -> None:
-    """Save the Pi-holes with `name`'s replaced by `pi_hole`."""
-    if name == "primary":
-        save_config(pi_hole, saved.secondary, directory=directory)
-    else:
-        save_config(saved.primary, pi_hole, directory=directory)
+    pinned = dataclasses.replace(pi_hole, verify=pin)
+    save_config([pinned if each is pi_hole else each for each in saved], directory=pi_holes.directory)
+    click.echo(f"\nSaved {name}'s key pin in {pi_holes.directory / CONFIG_FILE}.")

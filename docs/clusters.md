@@ -2,7 +2,7 @@
 
 A cluster is a few Pi-holes that keep each other's settings, groups, lists, rules and clients the same. Change something on one, and the others follow. Pi-hole does the syncing itself, and `api.cluster` sets it up and shows how it's doing.
 
-Each Pi-hole keeps the settings of its own machine, such as its DNS port. Whether blocking is on is its own too, so [pause each one](blocking.md#pausing-both-pi-holes).
+Each Pi-hole keeps the settings of its own machine, such as its DNS port. Whether blocking is on is its own too, so [pause each one](blocking.md#pausing-every-pi-hole).
 
 ## Starting a cluster
 

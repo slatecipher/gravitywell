@@ -18,7 +18,8 @@ from gravitywell.mcp import Access, create_server
 from gravitywell.models import CombinedQueries, CombinedStats
 
 BASE_URL = "http://pi.hole"
-SECONDARY_URL = "http://secondary.lan"
+GARAGE_URL = "http://garage.lan"
+ATTIC_URL = "http://attic.lan"
 PASSWORD = "app-password"
 # conftest.py's `serve` fixture.
 type Serve = Callable[[object], httpx2.MockTransport]
@@ -37,8 +38,8 @@ COMBINED = CombinedStats(
 )
 
 
-def pi_hole(url: str = BASE_URL, transport: httpx2.MockTransport | None = None) -> AsyncPiHole:
-    return AsyncPiHole(url, auth=PiHoleAuth(PASSWORD), transport=transport)
+def pi_hole(url: str = BASE_URL, transport: httpx2.MockTransport | None = None, name: str | None = None) -> AsyncPiHole:
+    return AsyncPiHole(url, auth=PiHoleAuth(PASSWORD), name=name, transport=transport)
 
 
 def tool_names(**options: Any) -> set[str]:
@@ -139,14 +140,14 @@ async def test_the_server_logs_out_of_each_pi_hole_when_it_stops() -> None:
         )
 
     api = pi_hole(transport=httpx2.MockTransport(handler))
-    secondary = pi_hole(SECONDARY_URL, httpx2.MockTransport(handler))
-    async with Client(create_server(api, secondary=secondary)) as client:
+    others = [pi_hole(url, httpx2.MockTransport(handler)) for url in (GARAGE_URL, ATTIC_URL)]
+    async with Client(create_server(api, others=others)) as client:
         await client.call_tool("dns_blocking", {})
 
-    # The secondary never logged in, so it has no session to log out of.
+    # The others never logged in, so they have no session to log out of.
     assert requests == ["POST pi.hole/api/auth", "GET pi.hole/api/dns/blocking", "DELETE pi.hole/api/auth"]
     assert api.is_closed
-    assert secondary.is_closed
+    assert all(other.is_closed for other in others)
 
 
 BLOCKING_PATH = "/api/dns/blocking"
@@ -166,13 +167,19 @@ def blocking_transport(answer: httpx2.Response | None, changes: list[tuple[str, 
     return httpx2.MockTransport(handler)
 
 
-def blocking_pair(
-    primary: httpx2.Response | None = None, secondary: httpx2.Response | None = None
+def blocking_server(
+    upstairs: httpx2.Response | None = None,
+    garage: httpx2.Response | None = None,
+    attic: httpx2.Response | None = None,
 ) -> tuple[FastMCP, list[tuple[str, bytes]]]:
+    """Serve three Pi-holes: two named, and one called by its host."""
     changes: list[tuple[str, bytes]] = []
     server = create_server(
-        pi_hole(transport=blocking_transport(primary, changes)),
-        secondary=pi_hole(SECONDARY_URL, blocking_transport(secondary, changes)),
+        pi_hole(transport=blocking_transport(upstairs, changes), name="upstairs"),
+        others=[
+            pi_hole(GARAGE_URL, blocking_transport(garage, changes), name="garage"),
+            pi_hole(ATTIC_URL, blocking_transport(attic, changes)),
+        ],
         access=Access.DESTRUCTIVE,
     )
     return server, changes
@@ -180,113 +187,113 @@ def blocking_pair(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("secondary", "access", "areas", "served_"),
+    ("others", "access", "areas", "served_"),
     [
-        pytest.param(True, Access.DESTRUCTIVE, None, True, id="secondary and destructive access"),
+        pytest.param(True, Access.DESTRUCTIVE, None, True, id="others and destructive access"),
         pytest.param(True, Access.DESTRUCTIVE, ["dns"], True, id="its area chosen"),
-        pytest.param(False, Access.DESTRUCTIVE, None, False, id="no secondary"),
+        pytest.param(False, Access.DESTRUCTIVE, None, False, id="no others"),
         pytest.param(True, Access.WRITE, None, False, id="write access"),
     ],
 )
-async def test_the_blocking_tool_for_both_needs_a_secondary_and_destructive_access(
-    secondary: bool, access: Access, areas: list[str] | None, served_: bool
+async def test_the_blocking_tool_for_all_needs_others_and_destructive_access(
+    others: bool, access: Access, areas: list[str] | None, served_: bool
 ) -> None:
-    server = create_server(
-        pi_hole(), secondary=pi_hole(SECONDARY_URL) if secondary else None, areas=areas, access=access
-    )
+    server = create_server(pi_hole(), others=[pi_hole(GARAGE_URL)] if others else [], areas=areas, access=access)
     tools = await served(server)
 
-    assert ("dns_set_blocking_on_both" in tools) is served_
-    assert ("dns_set_blocking_on_both" in (server.instructions or "")) is served_
+    assert ("dns_set_blocking_on_all" in tools) is served_
+    assert ("dns_set_blocking_on_all" in (server.instructions or "")) is served_
     if served_:
-        assert tools["dns_set_blocking_on_both"] == (False, True)
+        assert tools["dns_set_blocking_on_all"] == (False, True)
 
 
 @pytest.mark.anyio
-async def test_the_blocking_tool_for_both_changes_each_pi_hole_the_same_way() -> None:
-    server, changes = blocking_pair()
+async def test_the_blocking_tool_for_all_changes_each_pi_hole_the_same_way() -> None:
+    server, changes = blocking_server()
     async with Client(server) as client:
-        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False, "timer": 300})
+        result = await client.call_tool("dns_set_blocking_on_all", {"blocking": False, "timer": 300})
 
     assert sorted(changes) == [
+        ("attic.lan", b'{"blocking":false,"timer":300.0}'),
+        ("garage.lan", b'{"blocking":false,"timer":300.0}'),
         ("pi.hole", b'{"blocking":false,"timer":300.0}'),
-        ("secondary.lan", b'{"blocking":false,"timer":300.0}'),
     ]
     assert result.structured_content == {
         "piholes": [
-            {"pihole": "primary", **PAUSED},
-            {"pihole": "secondary", **PAUSED},
+            {"name": "upstairs", **PAUSED},
+            {"name": "garage", **PAUSED},
+            {"name": "attic.lan", **PAUSED},
         ],
         "failed": [],
     }
 
 
 @pytest.mark.anyio
-async def test_the_blocking_tool_for_both_still_changes_one_when_the_other_fails() -> None:
-    server, changes = blocking_pair(secondary=httpx2.Response(500))
+async def test_the_blocking_tool_for_all_still_changes_the_others_when_one_fails() -> None:
+    server, changes = blocking_server(garage=httpx2.Response(500))
     async with Client(server) as client:
-        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False})
+        result = await client.call_tool("dns_set_blocking_on_all", {"blocking": False})
 
-    assert len(changes) == 2
+    assert len(changes) == 3
     assert result.structured_content == {
-        "piholes": [{"pihole": "primary", **PAUSED}],
-        "failed": [{"pihole": "secondary", "error": "It answered with an error (500)."}],
+        "piholes": [{"name": "upstairs", **PAUSED}, {"name": "attic.lan", **PAUSED}],
+        "failed": [{"name": "garage", "error": "It answered with an error (500)."}],
     }
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("scope", [{"client": "192.168.1.50"}, {"group": "Kids"}], ids=["client", "group"])
-async def test_the_blocking_tool_for_both_says_which_doesnt_know_the_client_or_group(scope: dict[str, str]) -> None:
-    server, changes = blocking_pair(secondary=httpx2.Response(404))
+async def test_the_blocking_tool_for_all_says_which_doesnt_know_the_client_or_group(scope: dict[str, str]) -> None:
+    server, changes = blocking_server(garage=httpx2.Response(404))
     async with Client(server) as client:
-        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False, "timer": 300, **scope})
+        result = await client.call_tool("dns_set_blocking_on_all", {"blocking": False, "timer": 300, **scope})
 
-    assert [json.loads(content) for _, content in changes] == [{"blocking": False, "timer": 300, **scope}] * 2
+    assert [json.loads(content) for _, content in changes] == [{"blocking": False, "timer": 300, **scope}] * 3
     assert result.structured_content == {
-        "piholes": [{"pihole": "primary", **PAUSED}],
-        "failed": [{"pihole": "secondary", "error": f"It doesn't know that {next(iter(scope))}."}],
+        "piholes": [{"name": "upstairs", **PAUSED}, {"name": "attic.lan", **PAUSED}],
+        "failed": [{"name": "garage", "error": f"It doesn't know that {next(iter(scope))}."}],
     }
 
 
 @pytest.mark.anyio
-async def test_the_blocking_tool_for_both_takes_a_client_or_a_group_and_not_both() -> None:
-    server, changes = blocking_pair()
+async def test_the_blocking_tool_for_all_takes_a_client_or_a_group_and_not_both() -> None:
+    server, changes = blocking_server()
     async with Client(server) as client:
         with pytest.raises(ToolError, match="Give `client` or `group`, not both"):
             await client.call_tool(
-                "dns_set_blocking_on_both", {"blocking": False, "client": "192.168.1.50", "group": "Kids"}
+                "dns_set_blocking_on_all", {"blocking": False, "client": "192.168.1.50", "group": "Kids"}
             )
 
     assert changes == []
 
 
 @pytest.mark.anyio
-async def test_the_blocking_tool_for_both_says_why_when_neither_changes_without_a_url() -> None:
-    server, _ = blocking_pair(primary=httpx2.Response(500), secondary=httpx2.Response(503))
+async def test_the_blocking_tool_for_all_says_why_when_none_changes_without_a_url() -> None:
+    server, _ = blocking_server(upstairs=httpx2.Response(500), garage=httpx2.Response(503), attic=httpx2.Response(404))
     async with Client(server) as client:
         with pytest.raises(ToolError) as raised:
-            await client.call_tool("dns_set_blocking_on_both", {"blocking": True})
+            await client.call_tool("dns_set_blocking_on_all", {"blocking": True})
 
     assert str(raised.value) == (
-        "Neither Pi-hole changed: the primary answered with an error (500), and the secondary answered with an "
-        "error (503)."
+        "No Pi-hole changed: upstairs answered with an error (500); garage answered with an error (503); attic.lan "
+        "answered with an error (404)."
     )
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("secondary", "areas", "combines"),
+    ("others", "areas", "combines"),
     [
-        pytest.param(True, None, True, id="secondary"),
+        pytest.param(True, None, True, id="others"),
         pytest.param(True, ["insights"], True, id="its area chosen"),
-        pytest.param(False, None, False, id="no secondary"),
+        pytest.param(False, None, False, id="no others"),
         pytest.param(True, ["stats"], False, id="its area left out"),
     ],
 )
-async def test_the_combined_stats_tool_needs_a_secondary_and_is_read_only(
-    secondary: bool, areas: list[str] | None, combines: bool
+async def test_the_combined_stats_tool_needs_others_and_is_read_only(
+    others: bool, areas: list[str] | None, combines: bool
 ) -> None:
-    server = create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL) if secondary else None, areas=areas)
+    server = create_server(pi_hole(), others=[pi_hole(GARAGE_URL)] if others else [], areas=areas)
     tools = await served(server)
 
     assert ("insights_combined_stats" in tools) is combines
@@ -296,7 +303,7 @@ async def test_the_combined_stats_tool_needs_a_secondary_and_is_read_only(
 
 
 @pytest.mark.anyio
-async def test_the_combined_stats_tool_combines_the_server_s_pi_hole_and_the_secondary(
+async def test_the_combined_stats_tool_combines_every_pi_hole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[AsyncPiHole, ...]] = []
@@ -305,28 +312,42 @@ async def test_the_combined_stats_tool_combines_the_server_s_pi_hole_and_the_sec
         calls.append(apis)
         return COMBINED
 
-    monkeypatch.setattr("gravitywell._pair.acombine_stats", acombine_stats)
-    api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
-    async with Client(create_server(api, secondary=secondary)) as client:
+    monkeypatch.setattr("gravitywell._several.acombine_stats", acombine_stats)
+    api, garage, attic = pi_hole(), pi_hole(GARAGE_URL), pi_hole(ATTIC_URL)
+    async with Client(create_server(api, others=[garage, attic])) as client:
         result = await client.call_tool("insights_combined_stats", {})
 
-    assert calls == [(api, secondary)]
+    assert calls == [(api, garage, attic)]
     assert result.structured_content == COMBINED.model_dump(mode="json")
 
 
 @pytest.mark.anyio
-async def test_the_combined_stats_tool_says_why_when_neither_answers_without_a_url(
+async def test_the_combined_stats_tool_says_why_when_none_answers_without_a_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def acombine_stats(*_: AsyncPiHole) -> CombinedStats:
         raise httpx2.ConnectError("refused", request=httpx2.Request("GET", f"{BASE_URL}/api/stats/summary"))
 
-    monkeypatch.setattr("gravitywell._pair.acombine_stats", acombine_stats)
-    async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL))) as client:
+    monkeypatch.setattr("gravitywell._several.acombine_stats", acombine_stats)
+    async with Client(create_server(pi_hole(), others=[pi_hole(GARAGE_URL)])) as client:
         with pytest.raises(ToolError) as raised:
             await client.call_tool("insights_combined_stats", {})
 
-    assert str(raised.value) == "Neither Pi-hole answered: the primary couldn't be reached (ConnectError)."
+    assert str(raised.value) == "No Pi-hole answered: pi.hole couldn't be reached (ConnectError)."
+
+
+def test_the_instructions_name_each_pi_hole() -> None:
+    server, _ = blocking_server()
+
+    assert "This Pi-hole is called upstairs, and the network has others: garage, attic.lan." in (
+        server.instructions or ""
+    )
+
+
+@pytest.mark.parametrize("name", [None, "garage"], ids=["by host", "by name"])
+def test_pi_holes_with_the_same_name_are_refused(name: str | None) -> None:
+    with pytest.raises(ValueError, match=f"Several Pi-holes are called {name or 'pi.hole'}: give each client its own"):
+        create_server(pi_hole("http://pi.hole:8053", name=name), others=[pi_hole("http://pi.hole:8054", name=name)])
 
 
 # `gravitywell mcp`
@@ -369,7 +390,7 @@ def mcp(*args: str, env: dict[str, str | None] | None = None) -> Any:
     return CliRunner().invoke(cli, [*root, "mcp", *args], env=dict.fromkeys(ENV) | (env or {}))
 
 
-def test_the_command_serves_the_saved_primary_by_default(
+def test_the_command_serves_the_saved_pi_hole(
     write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     write_config(PRIMARY, primary="primary-password")
@@ -383,7 +404,7 @@ def test_the_command_serves_the_saved_primary_by_default(
     assert server.name == "gravitywell"
 
 
-def test_the_command_adds_the_tools_for_both_with_a_saved_secondary(
+def test_the_command_adds_the_tools_for_all_with_several_saved(
     write_config: WriteConfig, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
@@ -392,10 +413,10 @@ def test_the_command_adds_the_tools_for_both_with_a_saved_secondary(
 
     assert result.exit_code == 0, result.output
     [(server, _)] = runs
-    assert "dns_set_blocking_on_both" in (server.instructions or "")
+    assert "dns_set_blocking_on_all" in (server.instructions or "")
 
 
-def test_pihole_serves_the_saved_secondary_alone(
+def test_pihole_serves_the_one_named_alone(
     write_config: WriteConfig, created: list[dict[str, object]], runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
@@ -405,7 +426,7 @@ def test_pihole_serves_the_saved_secondary_alone(
     assert result.exit_code == 0, result.output
     assert created == [{"url": "https://secondary.lan", "password": "secondary-password", "verify": False}]
     [(server, _)] = runs
-    assert "dns_set_blocking_on_both" not in (server.instructions or "")
+    assert "dns_set_blocking_on_all" not in (server.instructions or "")
 
 
 def test_env_serves_the_pi_hole_the_environment_names(

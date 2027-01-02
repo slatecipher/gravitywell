@@ -65,7 +65,7 @@ from gravitywell.models._dns import (
     BlockingFailure,
     BlockingOverride,
     BlockingResponse,
-    BothBlocking,
+    CombinedBlocking,
     DomainAllowance,
     PiHoleBlocking,
 )
@@ -224,7 +224,6 @@ __all__ = [
     "BlockingFailure",
     "BlockingOverride",
     "BlockingResponse",
-    "BothBlocking",
     "DomainAllowance",
     "PiHoleBlocking",
     # gravitywell.models._clients
@@ -243,6 +242,7 @@ __all__ = [
     "DiscoveredNodesResponse",
     "LeaveClusterResponse",
     # gravitywell.models._combine
+    "CombinedBlocking",
     "CombinedQueries",
     "CombinedStats",
     "PiHoleFailure",

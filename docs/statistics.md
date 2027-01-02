@@ -36,7 +36,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 > [!NOTE]
 > The Pi-hole's privacy level, `misc.privacylevel`, can hide domains or clients. The top lists are then empty, and their totals `None`. The domains and clients its settings exclude are left out too.
 
-## Combining two Pi-holes' statistics
+## Combining several Pi-holes' statistics
 
 A network with two Pi-holes splits its queries between them, so each Pi-hole counts only its share. To see the whole network's last 24 hours, combine them with `combine_stats()`:
 
@@ -49,7 +49,9 @@ from gravitywell.config import load_config
 
 with ExitStack() as stack:
     apis = [
-        stack.enter_context(PiHole(saved.url, auth=PiHoleAuth(saved.password), verify=saved.verify))
+        stack.enter_context(
+            PiHole(saved.url, auth=PiHoleAuth(saved.password), name=saved.name, verify=saved.verify)
+        )
         for saved in load_config()
     ]
     stats = combine_stats(*apis)
@@ -58,9 +60,9 @@ print(f"{stats.queries.total:,} queries, {stats.queries.percent_blocked:.1f}% bl
 print(f"{stats.active_clients} devices, blocking {'on' if stats.blocking else 'off somewhere'}")
 for pihole in stats.piholes:
     hours = pihole.ftl_uptime_ms / 3_600_000
-    print(f"{pihole.host}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
+    print(f"{pihole.name}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
 for failure in stats.failed:
-    print(f"{failure.host}: {failure.error}")
+    print(f"{failure.name}: {failure.error}")
 ```
 
 For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
@@ -68,13 +70,13 @@ For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
 Each figure is combined the way it can be:
 
 - **`queries`:** added up. `percent_blocked` comes from the sums: 50% of 100 queries and 0% of 300 make 12.5%.
-- **`active_clients`:** each device counted once, by IP address, though most use both Pi-holes.
+- **`active_clients`:** each device counted once, by IP address, though most use several Pi-holes.
 - **`history`:** the 10-minute slots of the [activity](#seeing-activity-over-time), added up slot by slot.
 - **`blocking`:** `True` only if every Pi-hole that answered is blocking.
-- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `summary` and `ftl_uptime_ms`.
+- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `name`, `summary` and `ftl_uptime_ms`.
 - **`failed`:** each Pi-hole that didn't answer, with its `error`. If none answered, `combine_stats()` raises the first one's error.
 
-Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
+Unique domains and the top lists aren't combined. A domain two Pi-holes saw would count twice, and a top list stops at `count`.
 
 > [!NOTE]
 > After a restart, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.

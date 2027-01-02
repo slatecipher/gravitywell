@@ -14,16 +14,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.insights.explain_client()` and `explain_domain()` say which clients and groups have a blocking status of their own, and which domains are allowed for a while. `explain_client()` also says whether blocking is on.
 - `api.teleporter.export()` takes a `password`, and the Pi-hole encrypts the backup with it. `api.teleporter.restore()` takes it too.
 - `api.config.settings()` and `upstreams()` return an `etag`. Pass it to `update()` or `set_upstreams()`, and the Pi-hole refuses the change, with a 412, if what it covers changed since.
-- The MCP server's `dns_set_blocking_on_both` tool takes a `client` or a `group`, to turn blocking on or off for only that one on both Pi-holes.
+- The MCP server's tool that turns blocking on or off everywhere takes a `client` or a `group`, to do it for only that one.
+- gravitywell works with any number of Pi-holes, each with a name. `gravitywell setup` asks for as many as you have, and `config.toml` has a section for each.
+- `PiHole` and `AsyncPiHole` take a `name=`, the host by default. `PiHoleConfig`, `PiHoleStats` and `PiHoleFailure` have a `name` too.
 - `api.cluster` sets up and checks a cluster of Pi-holes, which keep each other's settings and lists the same: `create()`, `join()`, `leave()`, `status()` and `discover()`. The last two are AI tools, in the new `cluster` area.
 
 ### Changed
 
+- **Breaking:** `load_config()` and `load_env()` return Pi-holes by name: `configs["primary"]` rather than `configs.primary`, and `"secondary" in configs` rather than `configs.secondary is None`. Files already saved keep working, with the names `primary` and `secondary`.
+- **Breaking:** `create_server()` takes `others=`, a list of clients, in place of `secondary=`.
+- **Breaking:** the MCP server's `dns_set_blocking_on_both` tool is now `dns_set_blocking_on_all`, and changes every Pi-hole. Its result names each one in `name`, rather than `pihole`. The model `BothBlocking` is now `CombinedBlocking`.
+- **Breaking:** `gravitywell mcp --pihole` takes any saved Pi-hole's name, and serves that one alone. `--pihole primary` used to add the tools for both: leave the option out for those.
+- `gravitywell setup --pihole` and `gravitywell trust --save` take any Pi-hole's name.
 - `api.insights.check_health()` says when a timed pause leaves blocking on for some clients or groups.
 - `api.config.update()` refuses `dns.upstreamCA`, a setting Pi-hole v7 adds: the Pi-hole accepts a path that doesn't exist, and then refuses every lookup that needs an encrypted upstream server. `update_unchecked()` still changes it.
 
 ### Removed
 
+- **Breaking:** `PiHoleName`, from `gravitywell.config`, as a name can be any.
 - **Breaking:** `replicate()`, `areplicate()` and `ReplicationReport`, the `gravitywell replicate` command, and the MCP server's `replicate_to_secondary` tool with its `replicate` area. To keep Pi-holes the same, put them in a cluster with `api.cluster`.
 
 ### Fixed

@@ -92,7 +92,14 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", astop)
     # What the samples read: the passwords, pins, a backup to restore, and
     # the Pi-hole's certificate authority, which isn't here to load.
-    for variable in ("PIHOLE_PASSWORD", "PIHOLE_PRIMARY_PASSWORD", "PIHOLE_SECONDARY_PASSWORD", "BACKUP_PASSWORD"):
+    for variable in (
+        "PIHOLE_PASSWORD",
+        "PIHOLE_UPSTAIRS_PASSWORD",
+        "PIHOLE_PRIMARY_PASSWORD",
+        "PIHOLE_GARAGE_PASSWORD",
+        "PIHOLE_SECONDARY_PASSWORD",
+        "BACKUP_PASSWORD",
+    ):
         monkeypatch.setenv(variable, "docs-sample")
     for variable in ("PIHOLE_URL", "PIHOLE_SECONDARY_URL"):
         monkeypatch.setenv(variable, "http://pi.hole")
@@ -106,12 +113,12 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     # And the saved Pi-holes `load_config()` reads.
     saved = tmp_path / "config" / "gravitywell"
     saved.mkdir(parents=True)
+    # The names the samples use: `pihole` is the one setup offers first.
+    names = ("pihole", "upstairs", "garage")
     (saved / "config.toml").write_text(
-        '[primary]\nurl = "http://192.168.1.2"\nverify = true\n[secondary]\nurl = "http://192.168.1.3"\nverify = true\n'
+        "".join(f'[{name}]\nurl = "http://192.168.1.2"\nverify = true\n' for name in names)
     )
-    (saved / "credentials.toml").write_text(
-        '[primary]\npassword = "docs-sample"\n[secondary]\npassword = "docs-sample"\n'
-    )
+    (saved / "credentials.toml").write_text("".join(f'[{name}]\npassword = "docs-sample"\n' for name in names))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(ssl.SSLContext, "load_verify_locations", lambda *_, **__: None)
     with contextlib.suppress(RequestSentError):

@@ -81,9 +81,9 @@ The server is read-only until you allow more. Add `--access` after `gravitywell-
 
 To serve only some of the tools, see [Serving fewer tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools).
 
-### Two Pi-holes
+### Several Pi-holes
 
-With a second Pi-hole saved, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+With more than one Pi-hole saved, Claude can combine their statistics. With `destructive` access, it can also pause blocking on all of them. See [Serving several Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-several-pi-holes).
 
 ### On a server
 
@@ -120,7 +120,7 @@ It asks for the Pi-hole's URL and that password, and logs in to check them. Then
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-config = load_config().primary  # the Pi-hole `gravitywell setup` saved
+config = load_config()["pihole"]  # the Pi-hole `gravitywell setup` saved
 auth = PiHoleAuth(config.password)  # an application password
 
 with PiHole(config.url, auth=auth, verify=config.verify) as api:
@@ -146,7 +146,7 @@ The client logs in on its first request, and logs out when the `with` block ends
 - **Typed throughout.** Pydantic v2 models for every answer, and times as `datetime`s in UTC. The package passes pyright's strict mode.
 - **Sessions handled.** One login per client, renewed when it expires, and logged out on close. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods.
-- **Two Pi-holes.** `combine_stats()` combines their statistics, and `api.cluster` keeps their settings and lists the same. See [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
+- **Several Pi-holes.** `combine_stats()` combines their statistics, and `api.cluster` keeps their settings and lists the same. See [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
 - **Pinned HTTPS.** `gravitywell trust` pins a Pi-hole's own certificate by its key. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, or hand a model the session.
 

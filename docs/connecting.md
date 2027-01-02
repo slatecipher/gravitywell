@@ -123,7 +123,7 @@ To see the sessions logged in to a Pi-hole, and end the ones apps left open, use
 
 ## Talking to several Pi-holes
 
-For two Pi-holes, such as a primary and a replica, create a client for each, with its own `PiHoleAuth`:
+For several Pi-holes, create a client for each, with its own `PiHoleAuth`:
 
 <!-- docs_src/connecting/several.py -->
 ```python
@@ -132,23 +132,23 @@ import os
 from gravitywell import PiHole, PiHoleAuth
 
 # Each Pi-hole has its own application password, and each client its own PiHoleAuth.
-primary_auth = PiHoleAuth(os.environ["PIHOLE_PRIMARY_PASSWORD"])
-secondary_auth = PiHoleAuth(os.environ["PIHOLE_SECONDARY_PASSWORD"])
+upstairs_auth = PiHoleAuth(os.environ["PIHOLE_UPSTAIRS_PASSWORD"])
+garage_auth = PiHoleAuth(os.environ["PIHOLE_GARAGE_PASSWORD"])
 
 with (
-    PiHole("http://192.168.1.2", auth=primary_auth) as primary,
-    PiHole("http://192.168.1.3", auth=secondary_auth) as secondary,
+    PiHole("http://192.168.1.2", auth=upstairs_auth, name="upstairs") as upstairs,
+    PiHole("http://192.168.1.3", auth=garage_auth, name="garage") as garage,
 ):
-    # Devices send their queries to either Pi-hole, so pause blocking on both: a domain one lets
-    # through, the other would still block.
-    for api in (primary, secondary):
-        api.dns.set_blocking(False, timer=300)
-# Leaving the block logged out of both.
+    # Devices send their queries to any of the Pi-holes, so pause blocking on each: a domain one
+    # lets through, another would still block.
+    for api in (upstairs, garage):
+        print(api.name, api.dns.set_blocking(False, timer=300).blocking)
+# Leaving the block logged out of each.
 ```
 
-An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other.
+An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other. A client's `name` says which Pi-hole is which, such as in the [combined statistics](statistics.md#combining-several-pi-holes-statistics). By default, it's the host.
 
-To change both Pi-holes, make each change through each client, or keep their settings and lists the same with [a cluster](clusters.md). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](async.md#sending-requests-at-once).
+To change every Pi-hole, make each change through each client, or keep their settings and lists the same with [a cluster](clusters.md). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](async.md#sending-requests-at-once).
 
 ## Saving your Pi-holes
 
@@ -158,7 +158,7 @@ To give every script and command your Pi-holes without passing a URL and passwor
 gravitywell setup
 ```
 
-It asks for a primary Pi-hole, and optionally a secondary. For each, it asks for the URL and the [application password](#using-an-application-password), and logs in to check them. For an `https://` URL, it first offers to [pin the certificate's key](#pinning-its-key).
+It asks for a name for each Pi-hole, such as `upstairs`, and for as many as you have. For each, it asks for the URL and the [application password](#using-an-application-password), and logs in to check them. For an `https://` URL, it first offers to [pin the certificate's key](#pinning-its-key).
 
 The `gravitywell` command comes with `pip install gravitywell`. [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
@@ -166,10 +166,10 @@ The `gravitywell` command comes with `pip install gravitywell`. [uv](https://doc
 
 Run `gravitywell setup` again. Each question offers the saved answer, so Enter keeps it, the password included. A saved pin the Pi-hole's key still matches is kept without asking.
 
-To change one Pi-hole and keep the other, name it:
+To change one Pi-hole and keep the others, name it:
 
 ```bash
-gravitywell setup --pihole secondary   # also adds a secondary
+gravitywell setup --pihole garage   # also adds one of a new name
 ```
 
 ### Loading them
@@ -181,14 +181,13 @@ To connect to a saved Pi-hole from Python, load it with `load_config()`, from `g
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-# The saved primary, or `.secondary`, which is None when none is saved.
-config = load_config().primary
+config = load_config()["upstairs"]
 
 with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
     print(api.dns.blocking().blocking)
 ```
 
-Each saved Pi-hole has its `url`, its `password` and `verify`, ready for a client's `verify=`. `load_config()` reads only the saved files, never the environment.
+Each saved Pi-hole has its `name`, its `url`, its `password` and `verify`, ready for a client's `verify=`. `load_config()` reads only the saved files, never the environment.
 
 To go through each saved Pi-hole, iterate:
 
@@ -197,10 +196,9 @@ To go through each saved Pi-hole, iterate:
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-# The primary, then the secondary if one is saved.
 for config in load_config():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
-        print(config.url, api.dns.blocking().blocking)
+        print(config.name, api.dns.blocking().blocking)
 ```
 
 ### Saving them elsewhere
@@ -223,23 +221,25 @@ The first two are used as given, with no `gravitywell` folder inside. `load_conf
 | `credentials.toml` | Each Pi-hole's `password`, in a section of the same name. |
 
 ```toml
-[primary]
+[upstairs]
 url = "http://192.168.1.2"
 verify = true
 
-[secondary]
+[garage]
 url = "https://192.168.1.3"
 key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="  # in place of verify
 ```
 
 ```toml
 # credentials.toml
-[primary]
+[upstairs]
 password = "..."
 
-[secondary]
+[garage]
 password = "..."
 ```
+
+The section's heading is the Pi-hole's name: letters, digits, `-` and `_`. The first one is the one `gravitywell mcp` serves.
 
 Each section needs a `url`, and either `verify` or `key_pin`, so a misspelled key fails rather than falling back to a default:
 
@@ -273,7 +273,7 @@ To connect to those Pi-holes from a script, load them with `load_env()`, from `g
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_env
 
-# The primary, then the secondary if the environment names one.
+# The one PIHOLE_URL names, then the one PIHOLE_SECONDARY_URL does, if it's set.
 for config in load_env():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
         print(config.url, api.dns.blocking().blocking)
@@ -293,7 +293,7 @@ Without `--env`, the command ignores them and uses the saved Pi-holes.
 
 ### Naming a secondary
 
-For a second Pi-hole, set the secondary's variables too:
+For a second Pi-hole, set the secondary's variables too. For more than two, [save them](#saving-your-pi-holes) instead:
 
 | Variable | What it sets |
 |---|---|
@@ -302,7 +302,7 @@ For a second Pi-hole, set the secondary's variables too:
 | `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
 | `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
 
-The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
+`load_env()` names the two `primary` and `secondary`. The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
 
 ### Reading them from a `.env` file
 
@@ -360,7 +360,7 @@ The client checks the key right after the handshake, before it sends the passwor
 A Pi-hole renews its own certificate every 45 days, by default, with a new key. Your pin then refuses it. To pin the new key of a saved Pi-hole, run:
 
 ```bash
-gravitywell trust --save primary   # or --save secondary
+gravitywell trust --save upstairs
 ```
 
 It shows the new certificate, and saves its pin once you trust it.

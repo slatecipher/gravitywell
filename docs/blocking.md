@@ -104,21 +104,21 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 It covers only that exact domain. The Pi-hole must have seen a query for it, so try the domain on the device first. For a lasting exception, add a [rule](#blocking-or-allowing-a-domain).
 
-### Pausing both Pi-holes
+### Pausing every Pi-hole
 
-Devices may use either of two Pi-holes, so to pause blocking for the network, pause both:
+Devices may use any of a network's Pi-holes, so to pause blocking for all of it, pause each one:
 
-<!-- docs_src/blocking/pause_both.py -->
+<!-- docs_src/blocking/pause_all.py -->
 ```python
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-for config in load_config():  # the primary, then the secondary
+for config in load_config():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
         api.dns.set_blocking(False, timer=300)
 ```
 
-To pause both for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes).
+To pause each one for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_all` tool does the same. See [Serving several Pi-holes](mcp.md#serving-several-pi-holes).
 
 > [!NOTE]
 > A [cluster](clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.

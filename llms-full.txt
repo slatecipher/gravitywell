@@ -11,7 +11,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
 2. Pass the Pi-hole's URL, such as `http://pi.hole`: the client sets the path to `/api` itself. See [The Pi-hole's URL](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#the-pi-holes-url).
 3. Always pass `auth=PiHoleAuth(password)`, with an application password read from the environment, a secret store or `load_config()`. Never write a password into code. See [Using an application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password).
 4. Create one client per Pi-hole, reuse it, and close it: a Pi-hole allows only a few sessions, and closing logs out. Give each Pi-hole's client its own `PiHoleAuth`. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
-5. Load saved Pi-holes with `load_config().primary` or `.secondary`, from `gravitywell.config`. Each has `url`, `password` and `verify`, for the client. See [Loading them](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#loading-them).
+5. Load a saved Pi-hole by its name, as `load_config()["upstairs"]`, from `gravitywell.config`, or iterate for every one. Each has `name`, `url`, `password` and `verify`, for the client. See [Loading them](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#loading-them).
 6. For a Pi-hole's own HTTPS certificate, pass `verify=pihole_key(pin)`, from `gravitywell.tls`, with the pin `gravitywell trust HOST` prints. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
 7. Read a result's fields: methods return the whole body as a model, such as `api.dns.blocking().blocking`, never a bare list. See [What a client returns](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#what-a-client-returns).
 8. Pass `datetime`s with a timezone in a `TimeRange`: a naive one raises `pydantic.ValidationError`. See [Looking further back](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#looking-further-back).
@@ -22,7 +22,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
 12. Catch `clientx.StatusError` for the Pi-hole's errors: its `body` holds the Pi-hole's reason. See [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md).
 13. In tests, pass `transport=httpx2.MockTransport(handler)`, and answer the login at `/api/auth` with `{"session": {"sid": "test"}, "took": 0}`. See [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md).
 14. Use the current names. Older releases had others, which no longer exist:
-    - `load_config()` takes no name, and there's no `load_configs()`.
+    - `load_config()` takes no name, and there's no `load_configs()`. What it returns has no `.primary` or `.secondary`.
     - The command is `gravitywell mcp`, and `--env` goes before it: `gravitywell --env mcp`. `gravitywell-mcp` is a package of its own that runs the same server, and needs no `--env`. There's no `--url`, `--verify`, `--allow-writes` or `--transport`.
 
 gravitywell supports Pi-hole v6 only. It was modeled on, and tested against, Pi-hole core v6.7, web v6.6.2 and FTL v6.9.1, which `gravitywell.PIHOLE_VERSIONS` records.
@@ -75,7 +75,7 @@ Beyond the example, in the order a script grows, each explained in one section o
 - [Stricter rules for some devices](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#stricter-rules-for-some-devices): groups and clients
 - [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings): `api.config.settings()` and `update()`, within an allowlist
 - [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log): filters, `*` wildcards, and paging with `cursor`
-- [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics): `combine_stats()`
+- [Combining several Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-several-pi-holes-statistics): `combine_stats()`
 - [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md): `api.cluster`, for Pi-holes that keep the same settings and lists
 - [Backing up a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole): Teleporter, for Python code only
 - [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): `AsyncPiHole`, with the same methods to `await`
@@ -231,7 +231,7 @@ To see the sessions logged in to a Pi-hole, and end the ones apps left open, use
 
 ## Talking to several Pi-holes
 
-For two Pi-holes, such as a primary and a replica, create a client for each, with its own `PiHoleAuth`:
+For several Pi-holes, create a client for each, with its own `PiHoleAuth`:
 
 ```python
 import os
@@ -239,23 +239,23 @@ import os
 from gravitywell import PiHole, PiHoleAuth
 
 # Each Pi-hole has its own application password, and each client its own PiHoleAuth.
-primary_auth = PiHoleAuth(os.environ["PIHOLE_PRIMARY_PASSWORD"])
-secondary_auth = PiHoleAuth(os.environ["PIHOLE_SECONDARY_PASSWORD"])
+upstairs_auth = PiHoleAuth(os.environ["PIHOLE_UPSTAIRS_PASSWORD"])
+garage_auth = PiHoleAuth(os.environ["PIHOLE_GARAGE_PASSWORD"])
 
 with (
-    PiHole("http://192.168.1.2", auth=primary_auth) as primary,
-    PiHole("http://192.168.1.3", auth=secondary_auth) as secondary,
+    PiHole("http://192.168.1.2", auth=upstairs_auth, name="upstairs") as upstairs,
+    PiHole("http://192.168.1.3", auth=garage_auth, name="garage") as garage,
 ):
-    # Devices send their queries to either Pi-hole, so pause blocking on both: a domain one lets
-    # through, the other would still block.
-    for api in (primary, secondary):
-        api.dns.set_blocking(False, timer=300)
-# Leaving the block logged out of both.
+    # Devices send their queries to any of the Pi-holes, so pause blocking on each: a domain one
+    # lets through, another would still block.
+    for api in (upstairs, garage):
+        print(api.name, api.dns.set_blocking(False, timer=300).blocking)
+# Leaving the block logged out of each.
 ```
 
-An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other.
+An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other. A client's `name` says which Pi-hole is which, such as in the [combined statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-several-pi-holes-statistics). By default, it's the host.
 
-To change both Pi-holes, make each change through each client, or keep their settings and lists the same with [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md#sending-requests-at-once).
+To change every Pi-hole, make each change through each client, or keep their settings and lists the same with [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md#sending-requests-at-once).
 
 ## Saving your Pi-holes
 
@@ -265,7 +265,7 @@ To give every script and command your Pi-holes without passing a URL and passwor
 gravitywell setup
 ```
 
-It asks for a primary Pi-hole, and optionally a secondary. For each, it asks for the URL and the [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. For an `https://` URL, it first offers to [pin the certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
+It asks for a name for each Pi-hole, such as `upstairs`, and for as many as you have. For each, it asks for the URL and the [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. For an `https://` URL, it first offers to [pin the certificate's key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key).
 
 The `gravitywell` command comes with `pip install gravitywell`. [uv](https://docs.astral.sh/uv/) runs it without installing anything: `uvx gravitywell setup`.
 
@@ -273,10 +273,10 @@ The `gravitywell` command comes with `pip install gravitywell`. [uv](https://doc
 
 Run `gravitywell setup` again. Each question offers the saved answer, so Enter keeps it, the password included. A saved pin the Pi-hole's key still matches is kept without asking.
 
-To change one Pi-hole and keep the other, name it:
+To change one Pi-hole and keep the others, name it:
 
 ```bash
-gravitywell setup --pihole secondary   # also adds a secondary
+gravitywell setup --pihole garage   # also adds one of a new name
 ```
 
 ### Loading them
@@ -287,14 +287,13 @@ To connect to a saved Pi-hole from Python, load it with `load_config()`, from `g
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-# The saved primary, or `.secondary`, which is None when none is saved.
-config = load_config().primary
+config = load_config()["upstairs"]
 
 with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
     print(api.dns.blocking().blocking)
 ```
 
-Each saved Pi-hole has its `url`, its `password` and `verify`, ready for a client's `verify=`. `load_config()` reads only the saved files, never the environment.
+Each saved Pi-hole has its `name`, its `url`, its `password` and `verify`, ready for a client's `verify=`. `load_config()` reads only the saved files, never the environment.
 
 To go through each saved Pi-hole, iterate:
 
@@ -302,10 +301,9 @@ To go through each saved Pi-hole, iterate:
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-# The primary, then the secondary if one is saved.
 for config in load_config():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
-        print(config.url, api.dns.blocking().blocking)
+        print(config.name, api.dns.blocking().blocking)
 ```
 
 ### Saving them elsewhere
@@ -328,23 +326,25 @@ The first two are used as given, with no `gravitywell` folder inside. `load_conf
 | `credentials.toml` | Each Pi-hole's `password`, in a section of the same name. |
 
 ```toml
-[primary]
+[upstairs]
 url = "http://192.168.1.2"
 verify = true
 
-[secondary]
+[garage]
 url = "https://192.168.1.3"
 key_pin = "e2TX6BOtt4lpKg72nUFCeZ03r6FZiZGM4rzTTKDlwFI="  # in place of verify
 ```
 
 ```toml
 # credentials.toml
-[primary]
+[upstairs]
 password = "..."
 
-[secondary]
+[garage]
 password = "..."
 ```
+
+The section's heading is the Pi-hole's name: letters, digits, `-` and `_`. The first one is the one `gravitywell mcp` serves.
 
 Each section needs a `url`, and either `verify` or `key_pin`, so a misspelled key fails rather than falling back to a default:
 
@@ -377,7 +377,7 @@ To connect to those Pi-holes from a script, load them with `load_env()`, from `g
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_env
 
-# The primary, then the secondary if the environment names one.
+# The one PIHOLE_URL names, then the one PIHOLE_SECONDARY_URL does, if it's set.
 for config in load_env():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
         print(config.url, api.dns.blocking().blocking)
@@ -397,7 +397,7 @@ Without `--env`, the command ignores them and uses the saved Pi-holes.
 
 ### Naming a secondary
 
-For a second Pi-hole, set the secondary's variables too:
+For a second Pi-hole, set the secondary's variables too. For more than two, [save them](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes) instead:
 
 | Variable | What it sets |
 |---|---|
@@ -406,7 +406,7 @@ For a second Pi-hole, set the secondary's variables too:
 | `PIHOLE_SECONDARY_KEY_PIN` | The pin of its key. |
 | `PIHOLE_SECONDARY_VERIFY` | Its certificate check, like `PIHOLE_VERIFY`. |
 
-The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
+`load_env()` names the two `primary` and `secondary`. The URL and the password go together: with only one of them, `load_env()` and the command name the one that's missing.
 
 ### Reading them from a `.env` file
 
@@ -463,7 +463,7 @@ The client checks the key right after the handshake, before it sends the passwor
 A Pi-hole renews its own certificate every 45 days, by default, with a new key. Your pin then refuses it. To pin the new key of a saved Pi-hole, run:
 
 ```bash
-gravitywell trust --save primary   # or --save secondary
+gravitywell trust --save upstairs
 ```
 
 It shows the new certificate, and saves its pin once you trust it.
@@ -641,20 +641,20 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 
 It covers only that exact domain. The Pi-hole must have seen a query for it, so try the domain on the device first. For a lasting exception, add a [rule](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#blocking-or-allowing-a-domain).
 
-### Pausing both Pi-holes
+### Pausing every Pi-hole
 
-Devices may use either of two Pi-holes, so to pause blocking for the network, pause both:
+Devices may use any of a network's Pi-holes, so to pause blocking for all of it, pause each one:
 
 ```python
 from gravitywell import PiHole, PiHoleAuth
 from gravitywell.config import load_config
 
-for config in load_config():  # the primary, then the secondary
+for config in load_config():
     with PiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify) as api:
         api.dns.set_blocking(False, timer=300)
 ```
 
-To pause both for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+To pause each one for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_all` tool does the same. See [Serving several Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-several-pi-holes).
 
 > [!NOTE]
 > A [cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.
@@ -1040,7 +1040,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
 > [!NOTE]
 > The Pi-hole's privacy level, `misc.privacylevel`, can hide domains or clients. The top lists are then empty, and their totals `None`. The domains and clients its settings exclude are left out too.
 
-## Combining two Pi-holes' statistics
+## Combining several Pi-holes' statistics
 
 A network with two Pi-holes splits its queries between them, so each Pi-hole counts only its share. To see the whole network's last 24 hours, combine them with `combine_stats()`:
 
@@ -1052,7 +1052,9 @@ from gravitywell.config import load_config
 
 with ExitStack() as stack:
     apis = [
-        stack.enter_context(PiHole(saved.url, auth=PiHoleAuth(saved.password), verify=saved.verify))
+        stack.enter_context(
+            PiHole(saved.url, auth=PiHoleAuth(saved.password), name=saved.name, verify=saved.verify)
+        )
         for saved in load_config()
     ]
     stats = combine_stats(*apis)
@@ -1061,9 +1063,9 @@ print(f"{stats.queries.total:,} queries, {stats.queries.percent_blocked:.1f}% bl
 print(f"{stats.active_clients} devices, blocking {'on' if stats.blocking else 'off somewhere'}")
 for pihole in stats.piholes:
     hours = pihole.ftl_uptime_ms / 3_600_000
-    print(f"{pihole.host}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
+    print(f"{pihole.name}: {pihole.summary.queries.total:,} queries, up {hours:.1f} h")
 for failure in stats.failed:
-    print(f"{failure.host}: {failure.error}")
+    print(f"{failure.name}: {failure.error}")
 ```
 
 For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
@@ -1071,13 +1073,13 @@ For `AsyncPiHole` clients, `acombine_stats()` asks them all at once.
 Each figure is combined the way it can be:
 
 - **`queries`:** added up. `percent_blocked` comes from the sums: 50% of 100 queries and 0% of 300 make 12.5%.
-- **`active_clients`:** each device counted once, by IP address, though most use both Pi-holes.
+- **`active_clients`:** each device counted once, by IP address, though most use several Pi-holes.
 - **`history`:** the 10-minute slots of the [activity](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#seeing-activity-over-time), added up slot by slot.
 - **`blocking`:** `True` only if every Pi-hole that answered is blocking.
-- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `summary` and `ftl_uptime_ms`.
+- **`piholes`:** what doesn't add up, for each Pi-hole, such as its `name`, `summary` and `ftl_uptime_ms`.
 - **`failed`:** each Pi-hole that didn't answer, with its `error`. If none answered, `combine_stats()` raises the first one's error.
 
-Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
+Unique domains and the top lists aren't combined. A domain two Pi-holes saw would count twice, and a top list stops at `count`.
 
 > [!NOTE]
 > After a restart, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
@@ -1427,7 +1429,7 @@ Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.m
 
 A cluster is a few Pi-holes that keep each other's settings, groups, lists, rules and clients the same. Change something on one, and the others follow. Pi-hole does the syncing itself, and `api.cluster` sets it up and shows how it's doing.
 
-Each Pi-hole keeps the settings of its own machine, such as its DNS port. Whether blocking is on is its own too, so [pause each one](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes).
+Each Pi-hole keeps the settings of its own machine, such as its DNS port. Whether blocking is on is its own too, so [pause each one](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-every-pi-hole).
 
 ## Starting a cluster
 
@@ -1982,9 +1984,9 @@ To give the server your Pi-hole, save it once with `gravitywell setup`. It needs
 uvx gravitywell setup
 ```
 
-It asks for the URL and an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. `gravitywell mcp` then serves the saved primary.
+It asks for the URL and an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password), and logs in to check them. `gravitywell mcp` then serves it.
 
-To serve the secondary on its own, run `gravitywell mcp --pihole secondary`. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-them-elsewhere).
+With several saved, it serves the first in the file. To serve another on its own, run `gravitywell mcp --pihole garage`, with its name. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-them-elsewhere).
 
 ## Serving the Pi-hole the environment names
 
@@ -2000,11 +2002,13 @@ gravitywell --env mcp
 
 `gravitywell-mcp` needs no `--env`: it uses the environment's Pi-holes when a URL or password is set there, and the saved ones otherwise. It also reads `GRAVITYWELL_ACCESS`, the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do), which `--access` overrides.
 
-## Serving two Pi-holes
+## Serving several Pi-holes
 
-With a secondary saved, or [named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+With more than one Pi-hole saved, or [a second named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-several-pi-holes-statistics) every Pi-hole's statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the other, and says which failed.
+With `--access destructive`, it also adds `dns_set_blocking_on_all`, which turns blocking on or off on every Pi-hole at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-every-pi-hole) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the others, and says which failed.
+
+Its other tools see the first Pi-hole only. With `--pihole`, the server leaves these two tools out.
 
 To keep their rules, lists and settings the same, put them in [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
 
@@ -2016,11 +2020,11 @@ To use it in every project, add it with `claude mcp add`:
 claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
-To change blocking on both Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+To change blocking on every Pi-hole, add `--access destructive`. To manage another Pi-hole on its own, add a second server, such as `pihole-garage`, with `--pihole garage`.
 
 ## Adding it to Claude Desktop
 
-To set it up without a terminal, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. Claude Desktop asks for the Pi-hole's address, an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password) and the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). It has optional fields for a [second Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+To set it up without a terminal, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. Claude Desktop asks for the Pi-hole's address, an [application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password) and the [access level](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). It has optional fields for a [second Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-several-pi-holes).
 
 To use the saved Pi-holes instead, or to add it to a project's `.mcp.json` in Claude Code, add the server to `mcpServers`:
 
@@ -2128,12 +2132,12 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `cluster` | The state of the cluster the Pi-hole is in, and the clusters on its network. |
 | `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
 | `dhcp` | The DHCP server's leases. |
-| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_both` with a secondary. |
+| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_all` with several Pi-holes. |
 | `domains` | Allow and deny rules. |
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
 | `info` | Versions, resources, sensors, FTL's state, diagnosis messages. |
-| `insights` | The tools that answer in one call, and `insights_combined_stats` with a secondary. |
+| `insights` | The tools that answer in one call, and `insights_combined_stats` with several Pi-holes. |
 | `lists` | Blocklists and allowlists. |
 | `logs` | The DNS resolver's, FTL's and the web server's logs. |
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces and routes. |
@@ -2172,7 +2176,7 @@ An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | `primary` | The Pi-hole to serve, [saved](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole) or named by the environment. |
+| `--pihole NAME` | the first, with the [tools for all](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-several-pi-holes) | The one Pi-hole to serve, [saved](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-a-saved-pi-hole), or `primary` or `secondary` from the environment. |
 | `--access read\|write\|destructive` | `read` | [What the tools may do](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#choosing-what-the-tools-may-do). |
 | `--areas LIST` | every area | The [areas](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-fewer-tools) to serve, comma-separated. |
 | `--http [HOST][:PORT]` | stdio | Serves [over HTTP](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-it-over-http). |
@@ -2194,7 +2198,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, and to change blocking on both with `dns_set_blocking_on_both`.
+- **With several Pi-holes:** their names, to use `insights_combined_stats` for the network, and to change blocking on all of them with `dns_set_blocking_on_all`.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 
@@ -2226,9 +2230,32 @@ It takes an `AsyncPiHole`, and the same choices as the command:
 
 - **`areas`:** the areas to serve.
 - **`access`:** an `Access`, or its value, such as `"write"`. `Access.READ` is the default.
-- **`secondary=`:** another `AsyncPiHole`, to add the two-Pi-hole tools.
+- **`others=`:** the network's other Pi-holes, to add the [tools for all](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-several-pi-holes).
 
 An unknown area or access level raises a `ValueError` that lists them. The server closes the clients, logging out, when it stops.
+
+### Giving it several Pi-holes
+
+To serve every saved Pi-hole, make a client for each, with its `name`. The model sees those names:
+
+```python
+from gravitywell import AsyncPiHole, PiHoleAuth
+from gravitywell.config import load_config
+from gravitywell.mcp import create_server
+
+api, *others = [
+    AsyncPiHole(
+        config.url, auth=PiHoleAuth(config.password), name=config.name, verify=config.verify
+    )
+    for config in load_config()
+]
+server = create_server(api, others=others)
+
+if __name__ == "__main__":
+    server.run()
+```
+
+Without a `name`, a client is called by its host. Two with the same name raise a `ValueError`, as the model couldn't tell them apart.
 
 ---
 
@@ -2253,8 +2280,8 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 ## Clients
 
 ```py
-PiHole(base_url, *, auth, verify=True, transport=None)
-AsyncPiHole(base_url, *, auth, verify=True, transport=None)
+PiHole(base_url, *, auth, name=None, verify=True, transport=None)
+AsyncPiHole(base_url, *, auth, name=None, verify=True, transport=None)
 ```
 
 `PiHole` is an `httpx2.Client`, and `AsyncPiHole` an `httpx2.AsyncClient`, with the same methods as `async def`. See [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md) and [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md).
@@ -2263,6 +2290,7 @@ AsyncPiHole(base_url, *, auth, verify=True, transport=None)
 |---|---|
 | `base_url` | The Pi-hole's URL, such as `http://pi.hole`. The client sets its path to `/api`. |
 | `auth` | A `PiHoleAuth`. |
+| `name` | What to call the Pi-hole where several are told apart. Its host by default, and the client's `name` attribute. |
 | `verify` | `True`, `False` to skip the check, or an `ssl.SSLContext`, such as from `gravitywell.tls`. |
 | `transport` | An `httpx2` transport in place of the network, for tests. |
 
@@ -2294,9 +2322,9 @@ as from a secret file that's replaced when it changes, pass a function
 that returns it: `PiHoleAuth(lambda: path.read_text().strip())`. Async
 clients call it in the event loop, so it should be quick.
 
-## Two Pi-holes
+## Several Pi-holes
 
-See [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
+See [Combining several Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-several-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
 
 ```py
 combine_stats(*apis: PiHole) -> CombinedStats
@@ -2343,15 +2371,14 @@ From `gravitywell.config`. See [Saving your Pi-holes](https://github.com/slateci
 load_config(*, directory: Path | None = None) -> PiHoleConfigs
 ```
 
-Load the saved Pi-holes: the primary, and the secondary if there is one.
+Load the saved Pi-holes, however many there are.
 
 It reads each Pi-hole's URL and certificate check from `config.toml`, and
 its password from the section of the same name in `credentials.toml`, in
 `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
 `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
 It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
-environment don't count, as they're for `load_env()`. The secondary is
-`None` only when `config.toml` has no `[secondary]` section: one with a
+environment don't count, as they're for `load_env()`. A Pi-hole with a
 wrong value raises, rather than being skipped.
 
 | Argument | Description |
@@ -2361,7 +2388,7 @@ wrong value raises, rather than being skipped.
 | Error | Raised |
 |---|---|
 | `FileNotFoundError` | If `config.toml`, `credentials.toml` or a CA file is missing. |
-| `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no `[primary]` section or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both. |
+| `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no Pi-hole or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both, and its name holds only letters, digits, `-` and `_`. |
 
 ```py
 load_env(*, env_file: Path | str | None = None) -> PiHoleConfigs
@@ -2372,9 +2399,11 @@ Load the Pi-holes the environment names, as `gravitywell --env` does.
 The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
 `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
 secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
-`None` only when none of those has a value: one half set raises, rather
-than being skipped. An empty variable counts as not set, but a password
-may be empty, for a Pi-hole without one. It never reads the saved files.
+left out only when none of those has a value: one half set raises, rather
+than being skipped. They're named `primary` and `secondary`. For more than
+two, save them, and use `load_config()`. An empty variable counts as not
+set, but a password may be empty, for a Pi-hole without one. It never reads
+the saved files.
 
 | Argument | Description |
 |---|---|
@@ -2386,31 +2415,31 @@ may be empty, for a Pi-hole without one. It never reads the saved files.
 | `ValueError` | If a variable is missing or wrong, naming it, or a CA file holds no certificate. |
 
 ```py
-PiHoleConfigs(primary: PiHoleConfig, secondary: PiHoleConfig | None)
+PiHoleConfigs(piholes: tuple[PiHoleConfig, ...])
 ```
 
 The Pi-holes `load_config()` or `load_env()` loads.
 
-Iterating over it yields the primary, then the secondary if there is one.
+`configs["upstairs"]` is the one of that name, or raises `KeyError`.
+Iterating over it yields each Pi-hole, in the file's order, `len()` counts
+them, and `"upstairs" in configs` says whether there's one of that name.
 
 | Attribute | Description |
 |---|---|
-| `primary` | The primary Pi-hole. |
-| `secondary` | The secondary Pi-hole, or `None` if there is none. |
+| `piholes` | Each Pi-hole, at least one, in the file's order. |
 
 ```py
-PiHoleConfig(url: str, password: str, verify: ssl.SSLContext | bool)
+PiHoleConfig(name: str, url: str, password: str, verify: ssl.SSLContext | bool)
 ```
 
 A Pi-hole from the saved files or the environment, ready to connect to.
 
 | Attribute | Description |
 |---|---|
+| `name` | Its section's heading, such as `upstairs`, or from the environment, `primary` or `secondary`. Pass it as a client's `name=`. |
 | `url` | The Pi-hole's URL, such as `http://pi.hole`. |
 | `password` | Its application password, left out of the `repr`. |
 | `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file given for it. |
-
-`PiHoleName` is `Literal["primary", "secondary"]`.
 
 ## HTTPS certificates
 
@@ -2477,7 +2506,7 @@ From `gravitywell.mcp`, with the `mcp` extra. See [Building your own server](htt
 create_server(
     api: AsyncPiHole,
     *,
-    secondary: AsyncPiHole | None = None,
+    others: Sequence[AsyncPiHole] = (),
     areas: Collection[str] | None = None,
     access: Access = Access.READ,
 ) -> FastMCP
@@ -2486,22 +2515,22 @@ create_server(
 Build an MCP server with `api`'s AI tools.
 
 It registers the tools of the areas named, or of every area, that `access`
-allows. With a `secondary`, it also registers `insights_combined_stats`, in
-the `insights` area, which combines both Pi-holes' statistics, and with
-`Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
-turns blocking on or off on both. The server closes the clients, logging
-out, when it stops.
+allows. With `others`, it also registers `insights_combined_stats`, in the
+`insights` area, which combines every Pi-hole's statistics, and with
+`Access.DESTRUCTIVE`, `dns_set_blocking_on_all`, in the `dns` area, which
+turns blocking on or off on every one. Those tools call each Pi-hole by its
+client's `name`. The server closes the clients, logging out, when it stops.
 
 | Argument | Description |
 |---|---|
-| `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with, and change blocking on. |
+| `api` | The client the tools call the Pi-hole through. |
+| `others` | Clients for the network's other Pi-holes, to combine statistics with, and change blocking on. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
 | Error | Raised |
 |---|---|
-| `ValueError` | If an area isn't one of gravitywell's, or `access` isn't an access level. |
+| `ValueError` | If an area isn't one of gravitywell's, `access` isn't an access level, or two Pi-holes have the same name. |
 
 `Access`, the access levels:
 
@@ -2514,7 +2543,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with other Pi-holes, `dns_set_blocking_on_all`. |
 
 ## Command line
 
@@ -2528,8 +2557,8 @@ The options before the command choose the Pi-holes for every command: the saved 
 
 | Command | What it does |
 |---|---|
-| `setup [--pihole primary\|secondary]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates one. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes). |
-| `trust [HOST] [--port PORT] [--save primary\|secondary]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key). |
+| `setup [--pihole NAME]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates or adds one. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes). |
+| `trust [HOST] [--port PORT] [--save NAME]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key). |
 | `mcp [--pihole …] [--access …] [--areas LIST] [--http [HOST][:PORT]]` | Serves the AI tools over MCP. See [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md). |
 
 ## Reading the method tables
