@@ -630,8 +630,8 @@ class Config(Resource, prefix="/config", tags=["config"]):
     def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
         """Change one or more Pi-hole settings at once, all or none, unchecked.
 
-        It's `update` without its checks, for code that knows the settings,
-        such as `replicate()`: it takes any setting, the lists with methods of
+        It's `update` without its checks, for code that knows the settings:
+        it takes any setting, the lists with methods of
         their own and `dns.port` included, and doesn't read the config first.
         Pi-hole answers an invalid value, or a change to a setting an
         environment variable sets, with an error (400), and then changes
@@ -1027,8 +1027,8 @@ class AsyncConfig(AsyncResource, prefix="/config", tags=["config"]):
     async def update_unchecked(self, changes: dict[str, JsonValue]) -> ChangedSettingsResponse:
         """Change one or more Pi-hole settings at once, all or none, unchecked.
 
-        It's `update` without its checks, for code that knows the settings,
-        such as `replicate()`: it takes any setting, the lists with methods of
+        It's `update` without its checks, for code that knows the settings:
+        it takes any setting, the lists with methods of
         their own and `dns.port` included, and doesn't read the config first.
         Pi-hole answers an invalid value, or a change to a setting an
         environment variable sets, with an error (400), and then changes

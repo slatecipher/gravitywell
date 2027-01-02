@@ -83,7 +83,7 @@ To serve only some of the tools, see [Serving fewer tools](https://github.com/sl
 
 ### Two Pi-holes
 
-With a second Pi-hole saved, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both, and copy the first's rules and settings to the second. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
+With a second Pi-hole saved, Claude can combine both Pi-holes' statistics. With `destructive` access, it can also pause blocking on both. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
 
 ### On a server
 
@@ -146,7 +146,7 @@ The client logs in on its first request, and logs out when the `with` block ends
 - **Typed throughout.** Pydantic v2 models for every answer, and times as `datetime`s in UTC. The package passes pyright's strict mode.
 - **Sessions handled.** One login per client, renewed when it expires, and logged out on close. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
 - **Sync and async.** `PiHole` and `AsyncPiHole` have the same methods.
-- **Two Pi-holes.** `combine_stats()` combines their statistics, and `replicate()` copies a primary to a secondary. See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary).
+- **Two Pi-holes.** `combine_stats()` combines their statistics, and `api.cluster` keeps their settings and lists the same. See [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
 - **Pinned HTTPS.** `gravitywell trust` pins a Pi-hole's own certificate by its key. See [Connecting over HTTPS](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#connecting-over-https).
 - **Guard rails.** It won't delete the Default group, change settings that could lock you out, or hand a model the session.
 

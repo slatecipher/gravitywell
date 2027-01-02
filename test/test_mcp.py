@@ -14,7 +14,7 @@ import gravitywell._cli.mcp
 from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._cli import cli
 from gravitywell.mcp import Access, create_server
-from gravitywell.models import CombinedQueries, CombinedStats, GravityUpdate, ReplicationReport
+from gravitywell.models import CombinedQueries, CombinedStats
 
 BASE_URL = "http://pi.hole"
 SECONDARY_URL = "http://secondary.lan"
@@ -26,12 +26,6 @@ PRIMARY = '[primary]\nurl = "http://primary.lan"\nverify = true\n'
 SECONDARY = '[secondary]\nurl = "https://secondary.lan"\nverify = false\n'
 # conftest.py's `write_config` fixture.
 type WriteConfig = Callable[..., None]
-REPORT = ReplicationReport(
-    tables=["etc/pihole/gravity.db->group"],
-    changed=["dns.upstreams"],
-    skipped=[],
-    gravity=GravityUpdate(output="  [✓] Done.\n", succeeded=True),
-)
 COMBINED = CombinedStats(
     queries=CombinedQueries(total=400, blocked=50, percent_blocked=12.5, forwarded=340, cached=10, frequency=1.0),
     active_clients=6,
@@ -117,9 +111,7 @@ def test_every_tool_is_tagged_with_its_area_alone() -> None:
 
 
 def test_an_unknown_area_is_refused_with_the_known_ones() -> None:
-    with pytest.raises(
-        ValueError, match=r"Unknown areas: nope\. The areas are action, clients, .*replicate, .*stats\."
-    ):
+    with pytest.raises(ValueError, match=r"Unknown areas: nope\. The areas are action, clients, .*stats\."):
         create_server(pi_hole(), areas=["stats", "nope"])
 
 
@@ -154,102 +146,6 @@ async def test_the_server_logs_out_of_each_pi_hole_when_it_stops() -> None:
     assert requests == ["POST pi.hole/api/auth", "GET pi.hole/api/dns/blocking", "DELETE pi.hole/api/auth"]
     assert api.is_closed
     assert secondary.is_closed
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("secondary", "access", "areas", "replicates"),
-    [
-        pytest.param(True, Access.DESTRUCTIVE, None, True, id="secondary and destructive access"),
-        pytest.param(True, Access.DESTRUCTIVE, ["replicate"], True, id="its area chosen"),
-        pytest.param(False, Access.DESTRUCTIVE, None, False, id="no secondary"),
-        pytest.param(True, Access.WRITE, None, False, id="write access"),
-        pytest.param(True, Access.DESTRUCTIVE, ["stats"], False, id="its area left out"),
-    ],
-)
-async def test_the_replicate_tool_needs_a_secondary_and_destructive_access(
-    secondary: bool, access: Access, areas: list[str] | None, replicates: bool
-) -> None:
-    server = create_server(
-        pi_hole(),
-        secondary=pi_hole(SECONDARY_URL) if secondary else None,
-        areas=areas,
-        access=access,
-    )
-    tools = await served(server)
-
-    assert ("replicate_to_secondary" in tools) is replicates
-    assert ("replicate_to_secondary" in (server.instructions or "")) is replicates
-    if replicates:
-        assert tools["replicate_to_secondary"] == (False, True)
-
-
-@pytest.mark.anyio
-async def test_the_replicate_tool_replicates_the_server_s_pi_hole_onto_the_secondary(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[tuple[AsyncPiHole, AsyncPiHole, bool]] = []
-
-    async def areplicate(primary: AsyncPiHole, secondary: AsyncPiHole, *, update_gravity: bool) -> ReplicationReport:
-        calls.append((primary, secondary, update_gravity))
-        return REPORT
-
-    monkeypatch.setattr("gravitywell._pair.areplicate", areplicate)
-    api, secondary = pi_hole(), pi_hole(SECONDARY_URL)
-    async with Client(create_server(api, secondary=secondary, access=Access.DESTRUCTIVE)) as client:
-        result = await client.call_tool("replicate_to_secondary", {"update_gravity": False})
-
-    assert calls == [(api, secondary, False)]
-    assert result.structured_content == REPORT.model_dump(mode="json")
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("error", "message"),
-    [
-        pytest.param(
-            httpx2.HTTPStatusError(
-                "Forbidden",
-                request=httpx2.Request("POST", f"{SECONDARY_URL}/api/teleporter"),
-                response=httpx2.Response(403),
-            ),
-            "The secondary Pi-hole refused it (403). With application passwords, both Pi-holes need "
-            "`webserver.api.app_sudo` on.",
-            id="refused",
-        ),
-        pytest.param(
-            httpx2.HTTPStatusError(
-                "Server error",
-                request=httpx2.Request("GET", f"{BASE_URL}/api/teleporter"),
-                response=httpx2.Response(500),
-            ),
-            "The primary Pi-hole answered with an error (500).",
-            id="an error",
-        ),
-        pytest.param(
-            httpx2.ConnectError("refused", request=httpx2.Request("GET", f"{SECONDARY_URL}/api/config/dns")),
-            "Couldn't reach the secondary Pi-hole (ConnectError).",
-            id="unreachable",
-        ),
-        pytest.param(
-            TimeoutError("The secondary didn't restart within 60 seconds of the restore."),
-            "The secondary didn't restart within 60 seconds of the restore.",
-            id="no restart",
-        ),
-    ],
-)
-async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
-    error: Exception, message: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def areplicate(*_: object, **__: object) -> ReplicationReport:
-        raise error
-
-    monkeypatch.setattr("gravitywell._pair.areplicate", areplicate)
-    async with Client(create_server(pi_hole(), secondary=pi_hole(SECONDARY_URL), access=Access.DESTRUCTIVE)) as client:
-        with pytest.raises(ToolError) as raised:
-            await client.call_tool("replicate_to_secondary", {})
-
-    assert str(raised.value) == message
 
 
 BLOCKING_PATH = "/api/dns/blocking"
@@ -460,16 +356,16 @@ def test_the_command_serves_the_saved_primary_by_default(
     assert server.name == "gravitywell"
 
 
-def test_the_command_replicates_onto_a_saved_secondary_with_destructive_access(
+def test_the_command_adds_the_tools_for_both_with_a_saved_secondary(
     write_config: WriteConfig, runs: list[tuple[FastMCP, dict[str, Any]]]
 ) -> None:
     write_config(PRIMARY + SECONDARY, primary="primary-password", secondary="secondary-password")
 
-    result = mcp("--access", "destructive", "--areas", "replicate")
+    result = mcp("--access", "destructive", "--areas", "dns")
 
     assert result.exit_code == 0, result.output
     [(server, _)] = runs
-    assert "replicate_to_secondary" in (server.instructions or "")
+    assert "dns_set_blocking_on_both" in (server.instructions or "")
 
 
 def test_pihole_serves_the_saved_secondary_alone(
@@ -482,7 +378,7 @@ def test_pihole_serves_the_saved_secondary_alone(
     assert result.exit_code == 0, result.output
     assert created == [{"url": "https://secondary.lan", "password": "secondary-password", "verify": False}]
     [(server, _)] = runs
-    assert "replicate_to_secondary" not in (server.instructions or "")
+    assert "dns_set_blocking_on_both" not in (server.instructions or "")
 
 
 def test_env_serves_the_pi_hole_the_environment_names(

@@ -16,8 +16,8 @@ It registers the read-only tools by default. `Access.WRITE` adds the tools that
 change something without deleting or overwriting anything, such as adding a
 rule, and `Access.DESTRUCTIVE` adds the rest. Given a secondary, it adds
 `insights_combined_stats`, and with `Access.DESTRUCTIVE`,
-`dns_set_blocking_on_both` and `replicate_to_secondary`. It needs the `mcp`
-extra: `pip install "gravitywell[mcp]"`.
+`dns_set_blocking_on_both`. It needs the `mcp` extra:
+`pip install "gravitywell[mcp]"`.
 """
 
 from collections.abc import AsyncGenerator, Collection
@@ -46,7 +46,7 @@ class Access(StrEnum):
             overwriting anything, such as adding a domain rule.
         DESTRUCTIVE: Every tool, including those that delete, flush,
             overwrite or restart, and with a secondary,
-            `dns_set_blocking_on_both` and `replicate_to_secondary`.
+            `dns_set_blocking_on_both`.
     """
 
     READ = "read"
@@ -79,13 +79,7 @@ active, use `insights_combined_stats`: the other tools see this Pi-hole only.
 _BLOCKING_INSTRUCTIONS = """\
 - To turn blocking on or off, or pause it, for the network, use \
 `dns_set_blocking_on_both`, which changes both Pi-holes: `dns_set_blocking` \
-changes this one only. Syncing the Pi-holes never copies their blocking.
-"""
-
-_REPLICATE_INSTRUCTIONS = """\
-- Make changes on this Pi-hole, the primary, then call \
-`replicate_to_secondary` when the user asks to sync the Pi-holes, so devices \
-that use the secondary get the same answers.
+changes this one only. Pi-holes in a cluster don't share it either.
 """
 
 
@@ -111,12 +105,12 @@ def _with_pair_tools(tools: list[Tool], pair_tools: list[Tool]) -> list[Tool]:
     """Put each of the tool set's tools after the last of its area's.
 
     So `insights_combined_stats` follows the other insights tools, which lead
-    the list, and `replicate_to_secondary`, in an area of its own, comes last.
+    the list.
     """
     merged = list(tools)
     for tool in pair_tools:
         area = tool.tags[0]
-        last = max((i for i, each in enumerate(merged) if each.tags[0] == area), default=len(merged) - 1)
+        last = max(i for i, each in enumerate(merged) if each.tags[0] == area)
         merged.insert(last + 1, tool)
     return merged
 
@@ -134,16 +128,14 @@ def create_server(
     allows. With a `secondary`, it also registers `insights_combined_stats`, in
     the `insights` area, which combines both Pi-holes' statistics, and with
     `Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
-    turns blocking on or off on both, and `replicate_to_secondary`, in the
-    `replicate` area, which copies `api`'s rules, lists and DNS settings to
-    the secondary when called. The server closes the clients, logging out,
-    when it stops.
+    turns blocking on or off on both. The server closes the clients, logging
+    out, when it stops.
 
     Args:
         api: The client the tools call the Pi-hole through: the primary, when
             there's a secondary.
         secondary: A client for a secondary Pi-hole, to combine statistics
-            with, change blocking on, and replicate `api` onto.
+            with, and change blocking on.
         areas: API areas, such as `stats` and `queries`: the first part of a
             tool's name, and its tag. Every area by default.
         access: What the tools may do: the read-only tools by default. Its
@@ -159,9 +151,7 @@ def create_server(
         levels = ", ".join(level.value for level in Access)
         raise ValueError(f"Unknown access level: {access}. The levels are {levels}.") from None
     tools = list_tools(api)
-    # Listing a tool set's tools calls neither client, so `api` stands in for
-    # a secondary: the areas are the same with one or without.
-    known = sorted({tool.tags[0] for tool in tools + list_tools(PiHolePair(api, api))})
+    known = sorted({tool.tags[0] for tool in tools})
     unknown = sorted(set(areas or ()) - set(known))
     if unknown:
         raise ValueError(f"Unknown areas: {', '.join(unknown)}. The areas are {', '.join(known)}.")
@@ -174,8 +164,6 @@ def create_server(
         instructions += _COMBINED_INSTRUCTIONS
     if "dns_set_blocking_on_both" in names:
         instructions += _BLOCKING_INSTRUCTIONS
-    if "replicate_to_secondary" in names:
-        instructions += _REPLICATE_INSTRUCTIONS
     clients = [api] if secondary is None else [api, secondary]
 
     @asynccontextmanager

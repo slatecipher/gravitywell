@@ -12,7 +12,7 @@ gravitywell is a third-party, typed Python client for the Pi-hole v6 REST API, b
 - Pull requests for v7 go into `feat/pihole-v7`.
 - Don't say gravitywell supports v7 until it does: the README, `docs/`, `llms.txt` and the package descriptions keep saying v6 until v7 is stable and the branch is ready to merge.
 - Until Pi-hole tags v7, read FTL's API from its `release/v7.0` branch, and leave `PIHOLE_VERSIONS` at the last v6 release.
-- Pi-hole v7 has an MCP server and clustering of its own. Don't wrap `/api/mcp` or `/api/auth/mcp`, or extend `replicate` for v7.
+- Pi-hole v7 has an MCP server and clustering of its own. Don't wrap `/api/mcp` or `/api/auth/mcp`. gravitywell's own MCP server stays, for what Pi-hole's lacks, such as the insights tools. Clusters replaced `replicate()`.
 
 ## Commands
 
@@ -44,7 +44,6 @@ Each module's docstring holds its rules:
 | `_resources/config.py` | The settings allowlist, and the typed list settings |
 | `_resources/logs.py` | Redacting session IDs from logs |
 | `models/` | One private module per area, all re-exported from `gravitywell.models` |
-| `_replicate.py` | Copying a primary onto a secondary, and what the secondary keeps |
 | `_pair.py` | The tools that use both Pi-holes, on a `PiHolePair` tool set |
 | `_tls.py` | Key pins and certificates, and FTL's 45-day renewal |
 | `_config.py` | The saved files, the folder order, and loading and saving them |
@@ -53,7 +52,7 @@ Each module's docstring holds its rules:
 
 Rules that span modules:
 
-- The top-level `gravitywell` exports only the clients, the auth, `replicate`, `areplicate`, `combine_stats`, `acombine_stats`, `__version__` and `PIHOLE_VERSIONS`. `test_public_api.py` pins them.
+- The top-level `gravitywell` exports only the clients, the auth, `combine_stats`, `acombine_stats`, `__version__` and `PIHOLE_VERSIONS`. `test_public_api.py` pins them.
 - `gravitywell.models` is the one public path for a model. Model names are unique across areas, and models never import ClientX.
 - Subcommands never load configs or build clients themselves: they ask `PiHoles`.
 - Each subcommand's function is `<name>_command`, so the package's attributes stay its modules, which tests patch, such as `gravitywell._cli.setup.PiHole`.

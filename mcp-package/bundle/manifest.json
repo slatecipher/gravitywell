@@ -61,7 +61,7 @@
     "secondary_url": {
       "type": "string",
       "title": "Second Pi-hole's address (optional)",
-      "description": "If you run two, Claude can combine their statistics, and with destructive access, pause both or copy the first's settings to the second.",
+      "description": "If you run two, Claude can combine their statistics, and with destructive access, pause blocking on both.",
       "default": "",
       "required": false
     },

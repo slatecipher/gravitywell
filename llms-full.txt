@@ -7,7 +7,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
 **Rules for code that uses gravitywell.** Each links to the section that explains it.
 
 1. Import the clients and the auth from `gravitywell`, and models only from `gravitywell.models`. See [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md).
-   - From `gravitywell`: `PiHole`, `AsyncPiHole`, `PiHoleAuth`, `replicate`, `combine_stats`.
+   - From `gravitywell`: `PiHole`, `AsyncPiHole`, `PiHoleAuth`, `combine_stats`.
 2. Pass the Pi-hole's URL, such as `http://pi.hole`: the client sets the path to `/api` itself. See [The Pi-hole's URL](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#the-pi-holes-url).
 3. Always pass `auth=PiHoleAuth(password)`, with an application password read from the environment, a secret store or `load_config()`. Never write a password into code. See [Using an application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password).
 4. Create one client per Pi-hole, reuse it, and close it: a Pi-hole allows only a few sessions, and closing logs out. Give each Pi-hole's client its own `PiHoleAuth`. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
@@ -76,7 +76,7 @@ Beyond the example, in the order a script grows, each explained in one section o
 - [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings): `api.config.settings()` and `update()`, within an allowlist
 - [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log): filters, `*` wildcards, and paging with `cursor`
 - [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics): `combine_stats()`
-- [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary): `replicate()`
+- [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md): `api.cluster`, for Pi-holes that keep the same settings and lists
 - [Backing up a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole): Teleporter, for Python code only
 - [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): `AsyncPiHole`, with the same methods to `await`
 - [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools(api)`, with safety hints
@@ -88,7 +88,7 @@ The pages, in the order you'd use gravitywell: connecting, the API's areas, asyn
 
 - [llms-full.txt](https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/llms-full.txt): every page below in one file
 - [README](https://github.com/slatecipher/gravitywell/blob/mainline/README.md): overview, install, a quickstart, and the MCP server in Claude Code
-- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, several Pi-holes, replicating, saved Pi-holes, HTTPS, `app_sudo`
+- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, several Pi-holes, saved Pi-holes, HTTPS, `app_sudo`
 - [Blocking and allowing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md): pausing blocking, rules, lists and gravity, groups, why a domain is blocked
 - [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md): local DNS and CNAME records, upstreams, reverse servers, static leases, other settings, what restarts FTL
 - [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md): totals and top lists, two Pi-holes, activity, time ranges, the query log and its statuses
@@ -255,64 +255,7 @@ with (
 
 An auth holds the session of the Pi-hole it logged in to. A shared one would send one Pi-hole's session, then its password, to the other.
 
-To change both Pi-holes, make each change through each client, or make it on the primary and [copy it to the secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md#sending-requests-at-once).
-
-## Copying a primary to a secondary
-
-To give devices the same answers from either Pi-hole, copy the primary's rules, lists and settings to the secondary with `replicate()`:
-
-```python
-from gravitywell import PiHole, PiHoleAuth, replicate
-from gravitywell.config import load_config
-
-configs = load_config()
-if configs.secondary is None:
-    raise SystemExit("Save a secondary Pi-hole with `gravitywell setup` first.")
-primary_config, secondary_config = configs.primary, configs.secondary
-
-with (
-    PiHole(
-        primary_config.url, auth=PiHoleAuth(primary_config.password), verify=primary_config.verify
-    ) as primary,
-    PiHole(
-        secondary_config.url,
-        auth=PiHoleAuth(secondary_config.password),
-        verify=secondary_config.verify,
-    ) as secondary,
-):
-    report = replicate(primary, secondary)
-
-print("Restored:", ", ".join(report.tables))
-print("Changed:", ", ".join(report.changed) or "nothing")
-print("Skipped:", ", ".join(report.skipped) or "nothing")
-```
-
-It copies once. The secondary doesn't follow later changes, so run it again after them, such as with `gravitywell replicate` from cron. For `AsyncPiHole` clients, use `areplicate()`.
-
-It never changes the primary, and it reads both Pi-holes before it changes the secondary. With application passwords, both need [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo).
-
-### What it copies
-
-- **The gravity tables,** which replace the secondary's own. It restores them from a Teleporter backup of the primary, kept in memory.
-  - Tables: groups, lists, domain rules, clients.
-- **The `dns`, `resolver` and `database` settings that differ,** in one change. They include the local DNS records, upstreams and blocking mode.
-
-The secondary keeps:
-
-- **Its passwords and web server settings,** which a Teleporter restore of the settings would overwrite.
-- **Its DHCP, NTP and other settings.**
-- **The settings that describe its own machine.**
-  - Settings: `dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply`, `dns.hostRecord`.
-- **Whether it's blocking,** `dns.blocking.active`, so pausing the primary never pauses the secondary.
-- **Each setting an environment variable sets on it,** such as an `FTLCONF_` variable in Docker. The API can't change those, so the report lists them in `skipped`.
-
-### What to expect
-
-- **Its DNS pauses for a few seconds.** The restore restarts the secondary's FTL, and `replicate()` waits for it to come back. A setting that restarts FTL pauses it again.
-- **It then updates the secondary's gravity,** which takes seconds to minutes. With `update_gravity=False`, a new list blocks nothing until the secondary's next update.
-
-> [!NOTE]
-> A failure after the restore, such as a refused setting, leaves the secondary's gravity tables replaced. Run it again once you've fixed the cause.
+To change both Pi-holes, make each change through each client, or keep their settings and lists the same with [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md). `AsyncPiHole` clients can ask every Pi-hole at once, with [`asyncio.gather()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md#sending-requests-at-once).
 
 ## Saving your Pi-holes
 
@@ -714,7 +657,7 @@ for config in load_config():  # the primary, then the secondary
 From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes).
 
 > [!NOTE]
-> Syncing the Pi-holes never copies blocking, so a pause stays on the Pi-hole you paused.
+> A [cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.
 
 ## Blocking or allowing a domain
 
@@ -1036,7 +979,7 @@ If the servers changed since, the Pi-hole answers 412 and saves nothing. `settin
 
 ### Changing a setting without the checks
 
-Code that knows what it's changing, such as [`replicate()`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary), can call `update_unchecked(changes)`. It sends the same change without gravitywell's checks, so it takes any setting.
+Code that knows what it's changing can call `update_unchecked(changes)`. It sends the same change without gravitywell's checks, so it takes any setting.
 
 It isn't an AI tool, so a model never gets it.
 
@@ -1137,7 +1080,7 @@ Each figure is combined the way it can be:
 Unique domains and the top lists aren't combined. A domain both Pi-holes saw would count twice, and a top list stops at `count`.
 
 > [!NOTE]
-> After a restart, such as after `replicate()`, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
+> After a restart, a Pi-hole reads the last 24 hours back from its database for a while, so its counts are low. `ftl_uptime_ms` shows a recent restart.
 
 ## Seeing activity over time
 
@@ -1483,6 +1426,8 @@ Source: https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.m
 # Clusters
 
 A cluster is a few Pi-holes that keep each other's settings, groups, lists, rules and clients the same. Change something on one, and the others follow. Pi-hole does the syncing itself, and `api.cluster` sets it up and shows how it's doing.
+
+Each Pi-hole keeps the settings of its own machine, such as its DNS port. Whether blocking is on is its own too, so [pause each one](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes).
 
 ## Starting a cluster
 
@@ -2059,12 +2004,9 @@ gravitywell --env mcp
 
 With a secondary saved, or [named by the environment](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds two tools:
+With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
 
-- **`dns_set_blocking_on_both`** turns blocking on or off on both Pi-holes at once, such as to [pause it](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-both-pi-holes) for the network. If one doesn't answer, it still changes the other, and says which failed.
-- **`replicate_to_secondary`** [copies](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary) the primary's rules, lists and DNS settings to the secondary. It copies once, when called, so make changes through the primary, then ask the model to sync.
-
-`gravitywell replicate` does the same without a model, such as from cron.
+To keep their rules, lists and settings the same, put them in [a cluster](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md).
 
 ## Adding it to Claude Code
 
@@ -2074,7 +2016,7 @@ To use it in every project, add it with `claude mcp add`:
 claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
-To sync two Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+To change blocking on both Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
 
 ## Adding it to Claude Desktop
 
@@ -2157,7 +2099,7 @@ It fills in `${PIHOLE_PASSWORD}` from its own environment, which keeps the passw
 
 Start read-only, and allow more when you need it. Most MCP clients also ask you before they run a tool.
 
-With an application password, [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) is a second guard. With it off, no tool can change settings or sessions, or replicate.
+With an application password, [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) is a second guard. With it off, no tool can change settings or sessions.
 
 ## Serving fewer tools
 
@@ -2174,7 +2116,6 @@ Every area is served by default. These sets cover common uses:
 | Monitoring | `insights,padd,stats,queries,info` | `read` |
 | Blocking and allowing sites | `insights,search,domains,lists,dns` | `write` adds; `destructive` changes and removes |
 | Local DNS and DHCP | `insights,config,dhcp,network` | `write` adds; `destructive` changes and removes |
-| Syncing two Pi-holes | any set, and `replicate` | `destructive` |
 
 Keep `insights` in any set: the server's instructions point the model to it first. Sets combine, so add `logs` to monitoring when you're troubleshooting.
 
@@ -2198,7 +2139,6 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces and routes. |
 | `padd` | The Pi-hole's state in one call, as PADD shows it. |
 | `queries` | The query log, and values to filter it by. |
-| `replicate` | `replicate_to_secondary`. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes). |
 | `search` | The rules and list entries that match a domain. |
 | `sessions` | The sessions logged in to the API. |
 | `stats` | Totals and top lists, over the last 24 hours or a time range. |
@@ -2254,7 +2194,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, to change blocking on both with `dns_set_blocking_on_both`, and to make changes through the primary, then sync when asked.
+- **With a secondary:** to use `insights_combined_stats` for the network, and to change blocking on both with `dns_set_blocking_on_both`.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 
@@ -2302,7 +2242,6 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 |---|---|
 | [`PiHole`, `AsyncPiHole`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#clients) | The sync and async clients. |
 | [`PiHoleAuth`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#clients) | The login, for a client's `auth=`. |
-| [`replicate`, `areplicate`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#two-pi-holes) | Copy a primary's rules, lists and settings to a secondary. |
 | [`combine_stats`, `acombine_stats`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#two-pi-holes) | Combine several Pi-holes' statistics. |
 | [`PIHOLE_VERSIONS`, `__version__`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#versions) | The Pi-hole release gravitywell was modeled on, and gravitywell's own version. |
 | [`gravitywell.models`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md#models) | The models of request and response bodies. |
@@ -2356,52 +2295,6 @@ that returns it: `PiHoleAuth(lambda: path.read_text().strip())`. Async
 clients call it in the event loop, so it should be quick.
 
 ## Two Pi-holes
-
-See [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary). `areplicate` takes `AsyncPiHole` clients, and is otherwise the same. Neither is an AI tool.
-
-```py
-replicate(
-    primary: PiHole,
-    secondary: PiHole,
-    *,
-    update_gravity: bool = True,
-) -> ReplicationReport
-```
-
-Copy the primary Pi-hole's rules, lists and settings to the secondary.
-
-It copies them once, as they are when it runs: the secondary doesn't follow
-later changes, so call it again after them. It restores the primary's
-groups, lists, domain rules and clients onto the secondary, replacing its
-own, from a Teleporter backup that never leaves memory. It updates the
-secondary's gravity, so the lists' domains take effect, then copies the
-primary's `dns`, `resolver` and `database` settings, such as local DNS
-records and upstreams, in one change. The secondary keeps its passwords, web
-server, DHCP and NTP settings, the settings of its own machine
-(`dns.interface`, `dns.listeningMode`, `dns.port`, `dns.reply` and
-`dns.hostRecord`), whether it's blocking (`dns.blocking.active`), and
-those an environment variable sets on it.
-
-It never changes the primary, and reads both Pi-holes before it changes
-the secondary, so a failed read leaves the secondary as it was. The
-restore restarts the secondary's FTL, which it waits for, and a settings
-change may restart it again: each pauses its DNS for a few seconds. With
-application passwords, both Pi-holes need `webserver.api.app_sudo` on: the
-backup and the restore answer 403 without it.
-
-| Argument | Description |
-|---|---|
-| `primary` | The Pi-hole to copy from. It's only read. |
-| `secondary` | The Pi-hole to copy to. |
-| `update_gravity` | Whether to update the secondary's gravity after restoring the lists, which takes seconds to minutes. Without it, a list the secondary didn't have blocks nothing until its next update. |
-
-Returns the tables restored, the settings changed and skipped, and the gravity
-update.
-
-| Error | Raised |
-|---|---|
-| `clientx.StatusError` | If a Pi-hole answers with an error, its `body` an `ErrorResponse`. A failure after the restore leaves the secondary's gravity tables replaced. |
-| `TimeoutError` | If the secondary doesn't restart within a minute of the restore. |
 
 See [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
 
@@ -2596,15 +2489,13 @@ It registers the tools of the areas named, or of every area, that `access`
 allows. With a `secondary`, it also registers `insights_combined_stats`, in
 the `insights` area, which combines both Pi-holes' statistics, and with
 `Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
-turns blocking on or off on both, and `replicate_to_secondary`, in the
-`replicate` area, which copies `api`'s rules, lists and DNS settings to
-the secondary when called. The server closes the clients, logging out,
-when it stops.
+turns blocking on or off on both. The server closes the clients, logging
+out, when it stops.
 
 | Argument | Description |
 |---|---|
 | `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with, change blocking on, and replicate `api` onto. |
+| `secondary` | A client for a secondary Pi-hole, to combine statistics with, and change blocking on. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
@@ -2623,7 +2514,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both` and `replicate_to_secondary`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both`. |
 
 ## Command line
 
@@ -2639,7 +2530,6 @@ The options before the command choose the Pi-holes for every command: the saved 
 |---|---|
 | `setup [--pihole primary\|secondary]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates one. See [Saving your Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#saving-your-pi-holes). |
 | `trust [HOST] [--port PORT] [--save primary\|secondary]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#pinning-its-key). |
-| `replicate [--no-gravity]` | Copies the saved primary to the saved secondary, once, and prints what it copied. See [Serving two Pi-holes](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md#serving-two-pi-holes). |
 | `mcp [--pihole …] [--access …] [--areas LIST] [--http [HOST][:PORT]]` | Serves the AI tools over MCP. See [MCP server](https://github.com/slatecipher/gravitywell/blob/mainline/docs/mcp.md). |
 
 ## Reading the method tables

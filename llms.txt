@@ -7,7 +7,7 @@ Install with `pip install gravitywell`, or `pip install "gravitywell[mcp]"` for 
 **Rules for code that uses gravitywell.** Each links to the section that explains it.
 
 1. Import the clients and the auth from `gravitywell`, and models only from `gravitywell.models`. See [API reference](https://github.com/slatecipher/gravitywell/blob/mainline/docs/reference.md).
-   - From `gravitywell`: `PiHole`, `AsyncPiHole`, `PiHoleAuth`, `replicate`, `combine_stats`.
+   - From `gravitywell`: `PiHole`, `AsyncPiHole`, `PiHoleAuth`, `combine_stats`.
 2. Pass the Pi-hole's URL, such as `http://pi.hole`: the client sets the path to `/api` itself. See [The Pi-hole's URL](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#the-pi-holes-url).
 3. Always pass `auth=PiHoleAuth(password)`, with an application password read from the environment, a secret store or `load_config()`. Never write a password into code. See [Using an application password](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#using-an-application-password).
 4. Create one client per Pi-hole, reuse it, and close it: a Pi-hole allows only a few sessions, and closing logs out. Give each Pi-hole's client its own `PiHoleAuth`. See [Keeping one client for an app](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#keeping-one-client-for-an-app).
@@ -77,7 +77,7 @@ Beyond the example, in the order a script grows, each explained in one section o
 - [Changing other settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#changing-other-settings): `api.config.settings()` and `update()`, within an allowlist
 - [Searching the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#searching-the-query-log): filters, `*` wildcards, and paging with `cursor`
 - [Combining two Pi-holes' statistics](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md#combining-two-pi-holes-statistics): `combine_stats()`
-- [Copying a primary to a secondary](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#copying-a-primary-to-a-secondary): `replicate()`
+- [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md): `api.cluster`, for Pi-holes that keep the same settings and lists
 - [Backing up a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md#backing-up-a-pi-hole): Teleporter, for Python code only
 - [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): `AsyncPiHole`, with the same methods to `await`
 - [AI tools](https://github.com/slatecipher/gravitywell/blob/mainline/docs/ai-tools.md): `list_tools(api)`, with safety hints
@@ -89,7 +89,7 @@ The pages, in the order you'd use gravitywell: connecting, the API's areas, asyn
 
 - [llms-full.txt](https://raw.githubusercontent.com/slatecipher/gravitywell/mainline/llms-full.txt): every page below in one file
 - [README](https://github.com/slatecipher/gravitywell/blob/mainline/README.md): overview, install, a quickstart, and the MCP server in Claude Code
-- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, several Pi-holes, replicating, saved Pi-holes, HTTPS, `app_sudo`
+- [Connecting to a Pi-hole](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md): the URL, application passwords, sessions, several Pi-holes, saved Pi-holes, HTTPS, `app_sudo`
 - [Blocking and allowing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md): pausing blocking, rules, lists and gravity, groups, why a domain is blocked
 - [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md): local DNS and CNAME records, upstreams, reverse servers, static leases, other settings, what restarts FTL
 - [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md): totals and top lists, two Pi-holes, activity, time ranges, the query log and its statuses

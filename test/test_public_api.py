@@ -20,13 +20,11 @@ def test_package_exports() -> None:
         [
             "__version__",
             "acombine_stats",
-            "areplicate",
             "AsyncPiHole",
             "combine_stats",
             "PIHOLE_VERSIONS",
             "PiHole",
             "PiHoleAuth",
-            "replicate",
         ]
     )
     for name in gravitywell.__all__:
@@ -188,7 +186,6 @@ def test_models_exports() -> None:
             "RamUsage",
             "RecentBlockedResponse",
             "RemoteVersion",
-            "ReplicationReport",
             "ReplyType",
             "RestoreParts",
             "RestoreResponse",
