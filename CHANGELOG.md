@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `api.insights.explain_client()` lists the narrowest subnet first when several hold the client, as Pi-hole uses that one's groups. It kept the order the Pi-hole returned them in.
 - `api.padd.summary(full=True)` works on a Pi-hole whose machine has no default route. The `name` of a `PaddInterface` is now `None` there, where it raised `pydantic.ValidationError`.
 - The docs say what an invalid regex in a list does to `api.domains.add()`: the Pi-hole refuses the whole list, not only that regex.
 

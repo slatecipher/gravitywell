@@ -87,30 +87,32 @@ def _explain_domain(
     )
 
 
-def _match_rank(record: ConfiguredClient, address: str, device: NetworkDevice | None) -> int | None:
+def _match_rank(record: ConfiguredClient, address: str, device: NetworkDevice | None) -> tuple[int, int] | None:
     """Rank how a client record matches, in the order Pi-hole tries them.
 
     FTL looks for the client's IP address, or a subnet holding it, then its MAC
     address, its hostname and its interface, and the first kind that matches
-    sets its groups. `None` if the record doesn't match.
+    sets its groups. Of several subnets, it takes the narrowest, hence the
+    second number. `None` if the record doesn't match.
     """
     value = record.client
     if _ip(value) == _ip(address):
-        return 0
+        return 0, 0
     if "/" in value:
         try:
-            if ipaddress.ip_address(address) in ipaddress.ip_network(value, strict=False):
-                return 1
+            network = ipaddress.ip_network(value, strict=False)
+            if ipaddress.ip_address(address) in network:
+                return 1, -network.prefixlen
         except ValueError:
             return None
     if device is None:
         return None
     if value.lower() == device.hwaddr.lower():
-        return 2
+        return 2, 0
     if value.lower() in {ip.name.lower() for ip in device.ips if ip.name}:
-        return 3
+        return 3, 0
     if value == f":{device.interface}":
-        return 4
+        return 4, 0
     return None
 
 
