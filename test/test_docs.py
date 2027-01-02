@@ -92,12 +92,12 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", astop)
     # What the samples read: the passwords, a backup to restore, and the
     # Pi-hole's certificate authority, which isn't here to load.
-    for variable in ("PIHOLE_PASSWORD", "PIHOLE_PRIMARY_PASSWORD", "PIHOLE_SECONDARY_PASSWORD"):
+    for variable in ("PIHOLE_PASSWORD", "PIHOLE_PRIMARY_PASSWORD", "PIHOLE_SECONDARY_PASSWORD", "BACKUP_PASSWORD"):
         monkeypatch.setenv(variable, "docs-sample")
     for variable in ("PIHOLE_URL", "PIHOLE_SECONDARY_URL"):
         monkeypatch.setenv(variable, "http://pi.hole")
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "pihole-backup.zip").write_bytes(b"PK\x05\x06" + bytes(18))
+    (tmp_path / "pihole-backup.zip.enc").write_bytes(b"PIHOLETP" + bytes(18))
     # And a password file, which ends with a newline, as `echo` writes it.
     (tmp_path / "pihole-password").write_text("docs-sample\n")
     monkeypatch.setenv("PIHOLE_PASSWORD_FILE", str(tmp_path / "pihole-password"))

@@ -81,7 +81,7 @@ Read ClientX from its public repo, as an outside user would: its [`llms.txt`](ht
 ## Pi-hole
 
 - Don't wrap `GET /api/info/client`, which echoes the session header, or `GET /api/auth`, which returns the session and CSRF token. `api.sessions` lists sessions by number only.
-- Teleporter backups hold the password hashes, and a restore overwrites everything, so neither is an AI tool: `export()` has `include_in_tools=False`, and `restore()` is a plain method. Mark any endpoint only code should call the same way.
+- Teleporter backups hold the password hashes, and a restore overwrites everything, so neither is an AI tool: both are plain methods over private endpoints. Do the same for any endpoint only code should call, or give it `include_in_tools=False`.
 - A Teleporter restore restarts FTL about 2 seconds after it answers, for about 2 more. Code that calls the Pi-hole after one waits for `info.ftl()`'s uptime to drop.
 - A `PATCH /api/config` that changes a setting an environment variable sets fails whole, with a `400`. The same value passes.
 - With an application password, settings changes and the session endpoints answer `403` unless `webserver.api.app_sudo` is on. Say so in each such tool.

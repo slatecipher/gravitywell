@@ -635,6 +635,6 @@ Teleporter backups, for Python code only: they hold password hashes, so they are
 
 | Method | Pi-hole endpoint | AI tool |
 |---|---|---|
-| `api.teleporter.export()` → `Iterator[bytes]`<br>Download a Teleporter backup of the Pi-hole, as a zip archive. | `GET /api/teleporter` | not a tool |
-| `api.teleporter.restore(archive, parts=None)` → `RestoreResponse`<br>Restore the Pi-hole from a Teleporter backup, replacing its contents. | `POST /api/teleporter` | not a tool |
+| `api.teleporter.export(password=None)` → `Iterator[bytes]`<br>Download a Teleporter backup of the Pi-hole, encrypted if asked. | `GET /api/teleporter`<br>`POST /api/teleporter/export` | not a tool |
+| `api.teleporter.restore(archive, parts=None, password=None)` → `RestoreResponse`<br>Restore the Pi-hole from a Teleporter backup, replacing its contents. | `POST /api/teleporter` | not a tool |
 
