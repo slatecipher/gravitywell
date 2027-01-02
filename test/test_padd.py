@@ -88,6 +88,19 @@ def test_summary_reads_the_state_without_interfaces_or_versions(serve: Serve, se
     assert (request.method, request.url.path, dict(request.url.params)) == ("GET", "/api/padd", {"full": "false"})
 
 
+def test_full_summary_reads_a_machine_without_a_default_route(serve: Serve) -> None:
+    interface = {"addr": None, "num_addrs": 0, "name": None, "gw_addr": None}
+    with PiHole(
+        BASE_URL,
+        auth=PiHoleAuth(PASSWORD),
+        transport=serve(FULL_BODY | {"iface": {"v4": interface, "v6": interface}}),
+    ) as api:
+        summary = api.padd.summary(full=True)
+
+    assert summary.iface is not None
+    assert (summary.iface.v4.name, summary.iface.v6.name) == (None, None)
+
+
 @pytest.mark.anyio
 async def test_async_full_summary_adds_interfaces_and_versions(serve: Serve, sent: list[httpx2.Request]) -> None:
     async with AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(FULL_BODY)) as api:

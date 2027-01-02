@@ -94,7 +94,7 @@ A rule takes effect right away, with no gravity update.
 
 ### Adding several at once
 
-`api.domains.add()` also takes a list. The Pi-hole saves each domain it can, and `processed` says why it refused the others, such as for an invalid regex:
+`api.domains.add()` also takes a list. The Pi-hole saves each domain it can, and `processed` says why it refused the others, such as one that already has the rule:
 
 <!-- docs_src/blocking/rules_several.py -->
 ```python
@@ -108,6 +108,9 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
         for failure in result.processed.errors:
             print(f"{failure.item}: {failure.error}")
 ```
+
+> [!NOTE]
+> One invalid regex in a list refuses the whole list: the Pi-hole answers with a `400`, and saves none of it.
 
 ### Changing or removing a rule
 

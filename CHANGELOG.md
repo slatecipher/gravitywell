@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `api.config.update()` refuses `dns.upstreamCA`, a setting Pi-hole v7 adds: the Pi-hole accepts a path that doesn't exist, and then refuses every lookup that needs an encrypted upstream server. `update_unchecked()` still changes it.
 
+### Fixed
+
+- `api.padd.summary(full=True)` works on a Pi-hole whose machine has no default route. The `name` of a `PaddInterface` is now `None` there, where it raised `pydantic.ValidationError`.
+- The docs say what an invalid regex in a list does to `api.domains.add()`: the Pi-hole refuses the whole list, not only that regex.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added
