@@ -938,7 +938,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
     api.config.set_upstreams(["9.9.9.9", "149.112.112.112"])  # Quad9, replacing the list
 ```
 
-`set_upstreams()` replaces every server, so to add one, pass the current ones too. A local resolver, such as unbound on port 5335, is `127.0.0.1#5335`. An encrypted server is a URI, such as `tls://dns.quad9.net@9.9.9.9`.
+`set_upstreams()` replaces every server, so to add one, pass the current ones too, [with their `etag`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#keeping-someone-elses-change). A local resolver, such as unbound on port 5335, is `127.0.0.1#5335`. An encrypted server is a URI, such as `tls://dns.quad9.net@9.9.9.9`.
 
 ## Showing devices' names
 
@@ -1007,6 +1007,31 @@ The web server, the passwords and file paths are out of reach on purpose, since 
 
 > [!WARNING]
 > Turning on the Pi-hole's DHCP server, `dhcp.active`, while the router serves DHCP too gives devices conflicting addresses. Turn the router's off first.
+
+### Keeping someone else's change
+
+Someone may change a setting, such as in the web interface, between your reading it and saving yours. To avoid overwriting their change, pass back the `etag` you read:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+from httpx2 import HTTPStatusError
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    current = api.config.upstreams()
+    try:
+        api.config.set_upstreams([*current.servers, "9.9.9.9"], etag=current.etag)
+    except HTTPStatusError as error:
+        if error.response.status_code != 412:
+            raise
+        print("The servers changed in the meantime: read them again.")
+```
+
+If the servers changed since, the Pi-hole answers 412 and saves nothing. `settings()` returns an `etag` for `update()` in the same way.
+
+> [!NOTE]
+> An `etag` from `settings("dns")` covers only the `dns` settings. `update()` raises `ArgumentError` for a change outside them.
 
 ### Changing a setting without the checks
 
@@ -1597,6 +1622,7 @@ The Pi-hole explains each error in its answer, which `error.body` holds:
 | `401 Unauthorized` | A wrong password, at the login. |
 | `403 Forbidden` | A method that needs [`app_sudo`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/connecting.md#turning-on-app_sudo) with an application password. |
 | `404 Not Found` | No such item, such as a group that doesn't exist. |
+| `412 Precondition Failed` | A change with an [`etag`](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md#keeping-someone-elses-change), after the settings it covers changed. |
 | `429 Too Many Requests` | Every session is in use, at the login. |
 
 A client handles a `401` after its login itself: it logs in again once, and resends the request.
@@ -2650,9 +2676,9 @@ Local DNS and CNAME records, upstream servers, reverse servers, static DHCP leas
 | `api.config.add_cname_record(domain, target, ttl=None)` → `None`<br>Add a local CNAME record, making `domain` an alias of `target`. | `PUT /api/config/dns/cnameRecords/{entry}` | write |
 | `api.config.delete_cname_record(domain, target)` → `None`<br>Delete a local CNAME record, so `domain` is no longer an alias. | `DELETE /api/config/dns/cnameRecords/{entry}` | destructive |
 | `api.config.upstreams()` → `UpstreamServersResponse`<br>List the upstream DNS servers the Pi-hole forwards queries to. | `GET /api/config/dns/upstreams` | read-only |
-| `api.config.set_upstreams(servers)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config` | destructive |
+| `api.config.set_upstreams(servers, etag=None)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config/dns/upstreams` | destructive |
 | `api.config.settings(key)` → `ConfigSettingsResponse`<br>Read Pi-hole settings, with Pi-hole's own description of each. | `GET /api/config/{key}?detailed=true` | read-only |
-| `api.config.update(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config` | destructive |
+| `api.config.update(changes, etag=None)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config`<br>`PATCH /api/config/{key}?detailed=true`, with an `etag` | destructive |
 | `api.config.update_unchecked(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none, unchecked: `update()` without its checks, for code. | `PATCH /api/config` | not a tool |
 | `api.config.reverse_servers()` → `ReverseServersResponse`<br>List the reverse servers, formerly called conditional forwarding. | `GET /api/config/dns/revServers` | read-only |
 | `api.config.add_reverse_server(network, server, domain=None, enabled=True)` → `None`<br>Add a reverse server, formerly called conditional forwarding. | `PUT /api/config/dns/revServers/{entry}` | write |

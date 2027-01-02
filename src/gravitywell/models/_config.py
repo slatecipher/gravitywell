@@ -42,6 +42,10 @@ class UpstreamServersResponse(BaseResponse):
         description="The servers: IP addresses or hostnames, optionally with a port after `#`, such as `9.9.9.9` or "
         "`127.0.0.1#5335`."
     )
+    etag: str = Field(
+        description="Identifies this exact list. Pass it back as it is when replacing the servers, so a change made "
+        "since isn't overwritten."
+    )
 
 
 class AllowedValue(BaseModel):
@@ -75,6 +79,10 @@ class ConfigSettingsResponse(BaseResponse):
     """Pi-hole settings, with Pi-hole's own descriptions of them."""
 
     settings: list[ConfigSetting] = Field(description="The settings under the key asked for.")
+    etag: str = Field(
+        description="Identifies these settings' exact values. Pass it back as it is when updating them, so a change "
+        "made since isn't overwritten."
+    )
 
 
 class ChangedSettingsResponse(BaseResponse):

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import httpx2
 import pytest
@@ -11,6 +11,8 @@ BASE_URL = "http://pi.hole"
 PASSWORD = "app-password"
 # conftest.py's `serve` fixture.
 type Serve = Callable[[object], httpx2.MockTransport]
+# conftest.py's `route` fixture.
+type Route = Callable[[Mapping[str, object]], httpx2.MockTransport]
 
 
 def config_body(
@@ -98,7 +100,7 @@ def test_set_upstreams_patches_them_and_reads_back_the_servers(serve: Serve, sen
         assert api.config.set_upstreams(["9.9.9.9"]).servers == ["9.9.9.9"]
 
     [request] = sent
-    assert (request.method, request.url.path) == ("PATCH", "/api/config")
+    assert (request.method, request.url.path) == ("PATCH", "/api/config/dns/upstreams")
     assert request.content == b'{"config":{"dns":{"upstreams":["9.9.9.9"]}}}'
 
 
@@ -216,6 +218,77 @@ def test_settings_of_a_key_pi_hole_does_not_know_is_refused(serve: Serve) -> Non
             api.config.settings("dns.nope")
 
     assert error.value.parameter == "key"
+
+
+def tagged(body: object) -> httpx2.Response:
+    return httpx2.Response(200, json=body, headers={"ETag": '"abc123"'})
+
+
+# `update` reads the plain config first, to check that each setting exists.
+PLAIN_BODY = {"config": {"dns": {"blocking": {"active": True, "mode": "NULL"}}}, "took": 0.0003}
+
+
+def test_update_with_an_etag_patches_the_part_it_was_read_from(route: Route, sent: list[httpx2.Request]) -> None:
+    bodies = {"/api/config": PLAIN_BODY, "/api/config/dns/blocking": tagged(BLOCKING_BODY)}
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
+        etag = api.config.settings("dns.blocking").etag
+        changed = api.config.update({"dns.blocking.mode": "NULL"}, etag=etag)
+
+    assert changed.settings == {"dns.blocking.mode": "NULL"}
+    patch = sent[-1]
+    # Pi-hole compares it with the same path and `detailed` only.
+    assert (patch.method, patch.url.path, dict(patch.url.params)) == (
+        "PATCH",
+        "/api/config/dns/blocking",
+        {"detailed": "true"},
+    )
+    assert patch.headers["If-Match"] == '"abc123"'
+    assert patch.content == b'{"config":{"dns":{"blocking":{"mode":"NULL"}}}}'
+
+
+def test_set_upstreams_sends_an_etag_only_when_given(serve: Serve, sent: list[httpx2.Request]) -> None:
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve(tagged(config_body()))) as api:
+        current = api.config.upstreams()
+        api.config.set_upstreams([*current.servers, "1.1.1.1"], etag=current.etag)
+        api.config.set_upstreams(["1.1.1.1"])
+
+    _, guarded, unguarded = sent
+    assert guarded.url.path == "/api/config/dns/upstreams"
+    assert guarded.headers["If-Match"] == '"abc123"'
+    assert "If-Match" not in unguarded.headers
+
+
+@pytest.mark.anyio
+async def test_async_changes_send_the_etag(route: Route, sent: list[httpx2.Request]) -> None:
+    bodies = {
+        "/api/config": PLAIN_BODY,
+        "/api/config/dns": tagged(BLOCKING_BODY),
+        "/api/config/dns/upstreams": tagged(config_body()),
+    }
+    async with AsyncPiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=route(bodies)) as api:
+        etag = (await api.config.settings("dns")).etag
+        changed = await api.config.update({"dns.blocking.active": True}, etag=etag)
+        await api.config.set_upstreams(["1.1.1.1"], etag=(await api.config.upstreams()).etag)
+
+    assert changed.settings == {"dns.blocking.active": True}
+    patches = [(request.url.path, request.headers["If-Match"]) for request in sent if request.method == "PATCH"]
+    assert patches == [("/api/config/dns", '"abc123"'), ("/api/config/dns/upstreams", '"abc123"')]
+
+
+def test_an_etag_that_does_not_cover_the_change_is_refused(serve: Serve, sent: list[httpx2.Request]) -> None:
+    with PiHole(BASE_URL, auth=PiHoleAuth(PASSWORD), transport=serve({})) as api:
+        with pytest.raises(ArgumentError, match="`misc.privacylevel` is outside `dns`") as outside:
+            api.config.update({"dns.dnssec": True, "misc.privacylevel": 1}, etag='dns:"abc123"')
+        # From `upstreams`, or empty, which would otherwise guard nothing.
+        for etag in ('"abc123"', ""):
+            with pytest.raises(ArgumentError, match="reading the settings returned"):
+                api.config.update({"dns.dnssec": True}, etag=etag)
+        for etag in ('dns.upstreams:"abc123"', ""):
+            with pytest.raises(ArgumentError, match="reading the upstream servers returned"):
+                api.config.set_upstreams(["1.1.1.1"], etag=etag)
+
+    assert outside.value.parameter == "etag"
+    assert sent == []
 
 
 @pytest.mark.parametrize("key", ["webserver", "webserver.api", "webserver.port", "misc", "misc.dnsmasq_lines", "files"])

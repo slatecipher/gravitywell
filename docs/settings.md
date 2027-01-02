@@ -45,7 +45,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
     api.config.set_upstreams(["9.9.9.9", "149.112.112.112"])  # Quad9, replacing the list
 ```
 
-`set_upstreams()` replaces every server, so to add one, pass the current ones too. A local resolver, such as unbound on port 5335, is `127.0.0.1#5335`. An encrypted server is a URI, such as `tls://dns.quad9.net@9.9.9.9`.
+`set_upstreams()` replaces every server, so to add one, pass the current ones too, [with their `etag`](#keeping-someone-elses-change). A local resolver, such as unbound on port 5335, is `127.0.0.1#5335`. An encrypted server is a URI, such as `tls://dns.quad9.net@9.9.9.9`.
 
 ## Showing devices' names
 
@@ -117,6 +117,32 @@ The web server, the passwords and file paths are out of reach on purpose, since 
 
 > [!WARNING]
 > Turning on the Pi-hole's DHCP server, `dhcp.active`, while the router serves DHCP too gives devices conflicting addresses. Turn the router's off first.
+
+### Keeping someone else's change
+
+Someone may change a setting, such as in the web interface, between your reading it and saving yours. To avoid overwriting their change, pass back the `etag` you read:
+
+<!-- docs_src/settings/etag.py -->
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+from httpx2 import HTTPStatusError
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    current = api.config.upstreams()
+    try:
+        api.config.set_upstreams([*current.servers, "9.9.9.9"], etag=current.etag)
+    except HTTPStatusError as error:
+        if error.response.status_code != 412:
+            raise
+        print("The servers changed in the meantime: read them again.")
+```
+
+If the servers changed since, the Pi-hole answers 412 and saves nothing. `settings()` returns an `etag` for `update()` in the same way.
+
+> [!NOTE]
+> An `etag` from `settings("dns")` covers only the `dns` settings. `update()` raises `ArgumentError` for a change outside them.
 
 ### Changing a setting without the checks
 

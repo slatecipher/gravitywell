@@ -542,9 +542,9 @@ Local DNS and CNAME records, upstream servers, reverse servers, static DHCP leas
 | `api.config.add_cname_record(domain, target, ttl=None)` → `None`<br>Add a local CNAME record, making `domain` an alias of `target`. | `PUT /api/config/dns/cnameRecords/{entry}` | write |
 | `api.config.delete_cname_record(domain, target)` → `None`<br>Delete a local CNAME record, so `domain` is no longer an alias. | `DELETE /api/config/dns/cnameRecords/{entry}` | destructive |
 | `api.config.upstreams()` → `UpstreamServersResponse`<br>List the upstream DNS servers the Pi-hole forwards queries to. | `GET /api/config/dns/upstreams` | read-only |
-| `api.config.set_upstreams(servers)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config` | destructive |
+| `api.config.set_upstreams(servers, etag=None)` → `UpstreamServersResponse`<br>Replace the upstream DNS servers the Pi-hole forwards queries to. | `PATCH /api/config/dns/upstreams` | destructive |
 | `api.config.settings(key)` → `ConfigSettingsResponse`<br>Read Pi-hole settings, with Pi-hole's own description of each. | `GET /api/config/{key}?detailed=true` | read-only |
-| `api.config.update(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config` | destructive |
+| `api.config.update(changes, etag=None)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none. | `PATCH /api/config`<br>`PATCH /api/config/{key}?detailed=true`, with an `etag` | destructive |
 | `api.config.update_unchecked(changes)` → `ChangedSettingsResponse`<br>Change one or more Pi-hole settings at once, all or none, unchecked: `update()` without its checks, for code. | `PATCH /api/config` | not a tool |
 | `api.config.reverse_servers()` → `ReverseServersResponse`<br>List the reverse servers, formerly called conditional forwarding. | `GET /api/config/dns/revServers` | read-only |
 | `api.config.add_reverse_server(network, server, domain=None, enabled=True)` → `None`<br>Add a reverse server, formerly called conditional forwarding. | `PUT /api/config/dns/revServers/{entry}` | write |

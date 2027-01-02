@@ -60,6 +60,7 @@ The Pi-hole explains each error in its answer, which `error.body` holds:
 | `401 Unauthorized` | A wrong password, at the login. |
 | `403 Forbidden` | A method that needs [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password. |
 | `404 Not Found` | No such item, such as a group that doesn't exist. |
+| `412 Precondition Failed` | A change with an [`etag`](settings.md#keeping-someone-elses-change), after the settings it covers changed. |
 | `429 Too Many Requests` | Every session is in use, at the login. |
 
 A client handles a `401` after its login itself: it logs in again once, and resends the request.

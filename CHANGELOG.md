@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `BlockingResponse` has `overrides` and `allowances`, which list what's in effect. Their models are `BlockingOverride` and `DomainAllowance`.
 - `api.insights.explain_client()` and `explain_domain()` say which clients and groups have a blocking status of their own, and which domains are allowed for a while. `explain_client()` also says whether blocking is on.
 - `api.teleporter.export()` takes a `password`, and the Pi-hole encrypts the backup with it. `api.teleporter.restore()` takes it too.
+- `api.config.settings()` and `upstreams()` return an `etag`. Pass it to `update()` or `set_upstreams()`, and the Pi-hole refuses the change, with a 412, if what it covers changed since.
 
 ### Changed
 
