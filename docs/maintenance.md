@@ -152,9 +152,31 @@ The list never holds session IDs, so it's safe to show. Both methods need [`app_
 
 ## Backing up a Pi-hole
 
-To back up a Pi-hole, write its Teleporter archive to a file as it arrives:
+To back up a Pi-hole, write its Teleporter archive to a file as it arrives. Give a password, and the Pi-hole encrypts it:
 
 <!-- docs_src/maintenance/backup.py -->
+```python
+import os
+from pathlib import Path
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    with Path("pihole-backup.zip.enc").open("wb") as file:
+        for chunk in api.teleporter.export(password=os.environ["BACKUP_PASSWORD"]):
+            file.write(chunk)
+```
+
+The archive holds the Pi-hole's settings, groups, lists, rules and clients, its DHCP leases, and its network table. It also holds the password hashes and the two-factor secret, which is why to encrypt it.
+
+> [!WARNING]
+> Without its password, an encrypted backup can't be restored. Keep the password apart from the backup, and don't reuse the Pi-hole's own.
+
+### Backing up without a password
+
+For a zip archive that other programs can open, leave the password out:
+
+<!-- docs_src/maintenance/backup_plain.py -->
 ```python
 import os
 from pathlib import Path
@@ -168,16 +190,35 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
             file.write(chunk)
 ```
 
-The zip archive holds the Pi-hole's settings, groups, lists, rules and clients, its DHCP leases, and its network table.
-
 > [!WARNING]
-> A backup holds the password hashes and the two-factor secret. Keep it as safe as a password.
+> Anyone who can read this file gets the password hashes and the two-factor secret. Keep it as safe as a password.
 
 ### Restoring a backup
 
-To restore an archive, pass its bytes to `api.teleporter.restore()`. `RestoreParts` chooses what to restore, everything by default:
+To restore an archive, pass its bytes and its password to `api.teleporter.restore()`:
 
 <!-- docs_src/maintenance/restore.py -->
+```python
+import os
+from pathlib import Path
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    archive = Path("pihole-backup.zip.enc").read_bytes()
+    restored = api.teleporter.restore(archive, password=os.environ["BACKUP_PASSWORD"])
+    print("\n".join(restored.files))
+```
+
+A restore overwrites what's there, and restarts FTL. For a backup without a password, leave `password=` out. It also takes Pi-hole v5's `.tar.gz` backups.
+
+If the password is wrong, the Pi-hole answers 400 and restores nothing.
+
+### Restoring part of a backup
+
+To keep some of what the Pi-hole has now, choose what to restore with `RestoreParts`:
+
+<!-- docs_src/maintenance/restore_parts.py -->
 ```python
 import os
 from pathlib import Path
@@ -190,10 +231,8 @@ tables = GravityTables(client=False, client_by_group=False)
 parts = RestoreParts(config=False, dhcp_leases=False, gravity=tables)
 
 with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
-    restored = api.teleporter.restore(Path("pihole-backup.zip").read_bytes(), parts)
-    print("\n".join(restored.files))
+    archive = Path("pihole-backup.zip.enc").read_bytes()
+    api.teleporter.restore(archive, parts, password=os.environ["BACKUP_PASSWORD"])
 ```
 
-A restore overwrites what's there, and restarts FTL. It also takes Pi-hole v5's `.tar.gz` backups.
-
-Both need [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password. Neither is an AI tool, so they're out of a model's reach.
+Backing up and restoring both need [`app_sudo`](connecting.md#turning-on-app_sudo) with an application password. Neither is an AI tool, so they're out of a model's reach.

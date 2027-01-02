@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.dns.allow_domain()` lets one client reach one blocked domain for a while, and `api.dns.cancel_allowed_domain()` ends it early.
 - `BlockingResponse` has `overrides` and `allowances`, which list what's in effect. Their models are `BlockingOverride` and `DomainAllowance`.
 - `api.insights.explain_client()` and `explain_domain()` say which clients and groups have a blocking status of their own, and which domains are allowed for a while. `explain_client()` also says whether blocking is on.
+- `api.teleporter.export()` takes a `password`, and the Pi-hole encrypts the backup with it. `api.teleporter.restore()` takes it too.
 
 ### Changed
 
