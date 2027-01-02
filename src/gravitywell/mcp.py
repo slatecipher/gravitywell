@@ -77,7 +77,8 @@ active, use `insights_combined_stats`: the other tools see this Pi-hole only.
 """
 
 _BLOCKING_INSTRUCTIONS = """\
-- To turn blocking on or off, or pause it, for the network, use \
+- To turn blocking on or off, or pause it, for the network, or for one \
+device or group, use \
 `dns_set_blocking_on_both`, which changes both Pi-holes: `dns_set_blocking` \
 changes this one only. Pi-holes in a cluster don't share it either.
 """

@@ -14,7 +14,7 @@ class _Scope(TypedDict, total=False):
     group: str
 
 
-def _scope(client: str | None, group: str | None) -> _Scope:
+def blocking_scope(client: str | None, group: str | None) -> _Scope:
     """Return the scope to send, or raise `ArgumentError` if both are given.
 
     It leaves out the one that's `None`, as Pi-hole refuses a `null`.
@@ -34,7 +34,7 @@ def _one_scope(client: str | None, group: str | None) -> _Scope:
     """
     if client is None and group is None:
         raise ArgumentError("Give the `client` or the `group` to reset.", parameter="client")
-    return _scope(client, group)
+    return blocking_scope(client, group)
 
 
 class Dns(Resource, prefix="/dns", tags=["dns"]):
@@ -101,7 +101,7 @@ class Dns(Resource, prefix="/dns", tags=["dns"]):
             group: The name of the one group to change, such as `Kids`. Give
                 `client` or `group`, not both.
         """
-        return self._set_blocking(blocking, timer, **_scope(client, group))
+        return self._set_blocking(blocking, timer, **blocking_scope(client, group))
 
     @tool(destructive=True, idempotent=True)
     def reset_blocking(self, client: str | None = None, group: str | None = None) -> BlockingResponse:
@@ -223,7 +223,7 @@ class AsyncDns(AsyncResource, prefix="/dns", tags=["dns"]):
             group: The name of the one group to change, such as `Kids`. Give
                 `client` or `group`, not both.
         """
-        return await self._set_blocking(blocking, timer, **_scope(client, group))
+        return await self._set_blocking(blocking, timer, **blocking_scope(client, group))
 
     @tool(destructive=True, idempotent=True)
     async def reset_blocking(self, client: str | None = None, group: str | None = None) -> BlockingResponse:

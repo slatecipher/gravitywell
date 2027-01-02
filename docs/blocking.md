@@ -118,7 +118,7 @@ for config in load_config():  # the primary, then the secondary
         api.dns.set_blocking(False, timer=300)
 ```
 
-From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes).
+To pause both for one device, add `client="192.168.1.50"`. From Claude, the MCP server's `dns_set_blocking_on_both` tool does the same. See [Serving two Pi-holes](mcp.md#serving-two-pi-holes).
 
 > [!NOTE]
 > A [cluster](clusters.md) doesn't share whether blocking is on, so a pause stays on the Pi-hole you paused.

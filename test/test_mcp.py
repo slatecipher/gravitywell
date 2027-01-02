@@ -1,4 +1,5 @@
 import builtins
+import json
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -231,6 +232,32 @@ async def test_the_blocking_tool_for_both_still_changes_one_when_the_other_fails
         "piholes": [{"pihole": "primary", **PAUSED}],
         "failed": [{"pihole": "secondary", "error": "It answered with an error (500)."}],
     }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("scope", [{"client": "192.168.1.50"}, {"group": "Kids"}], ids=["client", "group"])
+async def test_the_blocking_tool_for_both_says_which_doesnt_know_the_client_or_group(scope: dict[str, str]) -> None:
+    server, changes = blocking_pair(secondary=httpx2.Response(404))
+    async with Client(server) as client:
+        result = await client.call_tool("dns_set_blocking_on_both", {"blocking": False, "timer": 300, **scope})
+
+    assert [json.loads(content) for _, content in changes] == [{"blocking": False, "timer": 300, **scope}] * 2
+    assert result.structured_content == {
+        "piholes": [{"pihole": "primary", **PAUSED}],
+        "failed": [{"pihole": "secondary", "error": f"It doesn't know that {next(iter(scope))}."}],
+    }
+
+
+@pytest.mark.anyio
+async def test_the_blocking_tool_for_both_takes_a_client_or_a_group_and_not_both() -> None:
+    server, changes = blocking_pair()
+    async with Client(server) as client:
+        with pytest.raises(ToolError, match="Give `client` or `group`, not both"):
+            await client.call_tool(
+                "dns_set_blocking_on_both", {"blocking": False, "client": "192.168.1.50", "group": "Kids"}
+            )
+
+    assert changes == []
 
 
 @pytest.mark.anyio
