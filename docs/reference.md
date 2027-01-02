@@ -553,6 +553,18 @@ Local DNS and CNAME records, upstream servers, reverse servers, static DHCP leas
 | `api.config.add_static_lease(hwaddr, ip, hostname=None)` → `None`<br>Add a static DHCP lease, so a device always gets the same address. | `PUT /api/config/dhcp/hosts/{entry}` | write |
 | `api.config.delete_static_lease(hwaddr)` → `None`<br>Delete a device's static DHCP lease. | `DELETE /api/config/dhcp/hosts/{entry}` | destructive |
 
+## Clusters: `api.cluster`
+
+The Pi-holes that keep each other's settings and lists the same. See [Clusters](clusters.md).
+
+| Method | Pi-hole endpoint | AI tool |
+|---|---|---|
+| `api.cluster.status()` → `ClusterStatusResponse`<br>Fetch the state of the Pi-hole's cluster, and of each Pi-hole in it. | `GET /api/cluster/status` | read-only |
+| `api.cluster.discover()` → `DiscoveredNodesResponse`<br>Find the clustered Pi-holes on the Pi-hole's own network. | `GET /api/cluster/discover` | read-only |
+| `api.cluster.create(url)` → `None`<br>Start a cluster with this Pi-hole as its only member. | `GET /api/cluster/status`<br>`PATCH /api/config` | not a tool |
+| `api.cluster.join(url, password, pin=None, totp=None, own_url=None)` → `None`<br>Join another Pi-hole's cluster, which replaces this one's settings. | `GET /api/cluster/status`<br>`POST /api/cluster/join` | not a tool |
+| `api.cluster.leave()` → `LeaveClusterResponse`<br>Take this Pi-hole out of its cluster. | `POST /api/cluster/leave` | not a tool |
+
 ## DHCP: `api.dhcp`
 
 The leases of the Pi-hole's DHCP server. See [Seeing the devices on your network](maintenance.md#seeing-the-devices-on-your-network).

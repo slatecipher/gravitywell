@@ -35,6 +35,15 @@ from gravitywell.models._clients import (
     ClientSuggestionsResponse,
     ConfiguredClient,
 )
+from gravitywell.models._cluster import (
+    ClusterNode,
+    ClusterPeer,
+    ClusterState,
+    ClusterStatusResponse,
+    DiscoveredNode,
+    DiscoveredNodesResponse,
+    LeaveClusterResponse,
+)
 from gravitywell.models._combine import CombinedQueries, CombinedStats, PiHoleFailure, PiHoleStats
 from gravitywell.models._config import (
     AllowedValue,
@@ -226,6 +235,14 @@ __all__ = [
     "ClientSuggestionsResponse",
     "ClientsResponse",
     "ConfiguredClient",
+    # gravitywell.models._cluster
+    "ClusterNode",
+    "ClusterPeer",
+    "ClusterState",
+    "ClusterStatusResponse",
+    "DiscoveredNode",
+    "DiscoveredNodesResponse",
+    "LeaveClusterResponse",
     # gravitywell.models._combine
     "CombinedQueries",
     "CombinedStats",

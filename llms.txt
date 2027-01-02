@@ -94,6 +94,7 @@ The pages, in the order you'd use gravitywell: connecting, the API's areas, asyn
 - [Settings](https://github.com/slatecipher/gravitywell/blob/mainline/docs/settings.md): local DNS and CNAME records, upstreams, reverse servers, static leases, other settings, what restarts FTL
 - [Statistics and the query log](https://github.com/slatecipher/gravitywell/blob/mainline/docs/statistics.md): totals and top lists, two Pi-holes, activity, time ranges, the query log and its statuses
 - [Health and maintenance](https://github.com/slatecipher/gravitywell/blob/mainline/docs/maintenance.md): health checks, PADD, the Pi-hole's details, logs, actions, devices, sessions, backups
+- [Clusters](https://github.com/slatecipher/gravitywell/blob/mainline/docs/clusters.md): starting, joining, checking and leaving a cluster of Pi-holes
 - [Async clients](https://github.com/slatecipher/gravitywell/blob/mainline/docs/async.md): closing, requests at once, streaming a backup
 - [Errors](https://github.com/slatecipher/gravitywell/blob/mainline/docs/errors.md): what gravitywell raises, the Pi-hole's statuses, the calls it refuses
 - [Testing](https://github.com/slatecipher/gravitywell/blob/mainline/docs/testing.md): `MockTransport`, answering the login, checking requests, failures

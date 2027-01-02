@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `api.insights.explain_client()` and `explain_domain()` say which clients and groups have a blocking status of their own, and which domains are allowed for a while. `explain_client()` also says whether blocking is on.
 - `api.teleporter.export()` takes a `password`, and the Pi-hole encrypts the backup with it. `api.teleporter.restore()` takes it too.
 - `api.config.settings()` and `upstreams()` return an `etag`. Pass it to `update()` or `set_upstreams()`, and the Pi-hole refuses the change, with a 412, if what it covers changed since.
+- `api.cluster` sets up and checks a cluster of Pi-holes, which keep each other's settings and lists the same: `create()`, `join()`, `leave()`, `status()` and `discover()`. The last two are AI tools, in the new `cluster` area.
 
 ### Changed
 
