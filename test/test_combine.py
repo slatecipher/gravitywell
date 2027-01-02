@@ -73,7 +73,7 @@ def bodies(
             "blocked_queries": blocked,
             "took": 0.0001,
         },
-        "/api/dns/blocking": {"blocking": blocking, "timer": None, "took": 0.0001},
+        "/api/dns/blocking": {"blocking": blocking, "timer": None, "overrides": [], "allowances": [], "took": 0.0001},
         "/api/info/messages/count": {"count": 2, "took": 0.0001},
         "/api/info/version": {
             "version": {
