@@ -26,6 +26,7 @@ from gravitywell._resources.padd import AsyncPadd, Padd
 from gravitywell._resources.queries import AsyncQueries, Queries
 from gravitywell._resources.search import AsyncSearch, Search
 from gravitywell.models import (
+    BlockingOverride,
     BlockingResponse,
     ClientExplanation,
     ClientsResponse,
@@ -80,6 +81,10 @@ def _explain_domain(
     return DomainExplanation(
         domain=domain,
         blocking=blocking.blocking,
+        blocking_timer=blocking.timer,
+        overrides=blocking.overrides,
+        # Pi-hole stores a domain in lower case, without the trailing dot.
+        allowances=[each for each in blocking.allowances if each.domain == domain.lower().removesuffix(".")],
         rules=rules,
         lists=lists,
         groups=_group_names(groups, (group for item in [*rules, *lists] for group in item.groups)),
@@ -114,8 +119,26 @@ def _match_rank(record: ConfiguredClient, address: str, device: NetworkDevice | 
     return None
 
 
+def _client_overrides(
+    address: str, matches: list[ConfiguredClient], groups: GroupsResponse, overrides: list[BlockingOverride]
+) -> list[BlockingOverride]:
+    """Return the overrides that apply to a client, the one in effect first.
+
+    FTL takes the address's own, then that of the client record it matched,
+    then its groups', where one that turns blocking on wins.
+    """
+    record = matches[0] if matches else None
+    group_ids = record.groups if record else [0]
+    names = {group.name for group in groups.groups if group.id in group_ids}
+    own = [each for each in overrides if each.client and _ip(each.client) == _ip(address)]
+    configured = [each for each in overrides if record and each.client == record.client and each not in own]
+    grouped = [each for each in overrides if each.group in names]
+    return [*own, *configured, *sorted(grouped, key=lambda each: not each.blocking)]
+
+
 def _explain_client(
     address: str,
+    blocking: BlockingResponse,
     devices: NetworkDevicesResponse,
     clients: ClientsResponse,
     groups: GroupsResponse,
@@ -130,6 +153,10 @@ def _explain_client(
     return ClientExplanation(
         address=address,
         device=device,
+        blocking=blocking.blocking,
+        blocking_timer=blocking.timer,
+        overrides=_client_overrides(address, matches, groups, blocking.overrides),
+        allowances=[each for each in blocking.allowances if _ip(each.client) == target],
         clients=matches,
         groups=_group_names(groups, (group for record in matches for group in record.groups)),
         recent_queries=queries.queries,
@@ -146,7 +173,10 @@ def _blocking_findings(blocking: BlockingResponse, gravity_size: int) -> list[st
         findings.append("The DNS server isn't running, so the Pi-hole answers no queries.")
     elif blocking.blocking == "disabled":
         until = f": it resumes in {blocking.timer:.0f} seconds" if blocking.timer else ""
-        findings.append(f"Blocking is disabled, so every domain gets through{until}.")
+        # Without a timer, Pi-hole ignores the overrides.
+        kept = sum(each.blocking for each in blocking.overrides) if blocking.timer else 0
+        but = f", except for {kept} client{'' if kept == 1 else 's'} or group{'' if kept == 1 else 's'}" if kept else ""
+        findings.append(f"Blocking is disabled, so every domain gets through{but}{until}.")
     elif blocking.blocking == "unknown":
         findings.append("The blocking status isn't known yet, as while the Pi-hole starts.")
     if gravity_size == 0:
@@ -268,7 +298,9 @@ class Insights(Resource, tags=["insights"]):
         order, using only the rules and lists of the client's groups: an allow
         rule, exact or regex, lets the domain through; else an exact deny rule
         blocks it; else an allowlist lets it through; else a blocklist blocks
-        it; else a regex deny rule blocks it. It changes nothing.
+        it; else a regex deny rule blocks it. Before any of these, `overrides`
+        and `allowances` name the clients and groups it treats differently for
+        now. It changes nothing.
 
         Args:
             domain: The domain, such as `ads.example.com`.
@@ -288,9 +320,10 @@ class Insights(Resource, tags=["insights"]):
 
         It gathers the device with the IP address from the Pi-hole's network
         table (its MAC address, maker, hostnames and activity), the client
-        records that match it, the names of their groups, and its newest
-        queries. Use it to identify a device seen in the query log or the top
-        clients. A device's groups come from the first kind of client record
+        records that match it, the names of their groups, its newest queries,
+        and whether blocking is on for it. Use it to identify a device seen in
+        the query log or the top clients, or to see why nothing is blocked for
+        one. A device's groups come from the first kind of client record
         that matches it, in this order: IP address or subnet, MAC address,
         hostname, interface; with none, it's in the Default group only. An
         address that isn't an IP address is refused. It changes nothing.
@@ -302,6 +335,7 @@ class Insights(Resource, tags=["insights"]):
         _check_address(address)
         return _explain_client(
             address,
+            self.dns.blocking(),
             self.network.devices(max_devices=_MAX_DEVICES, max_addresses=_MAX_ADDRESSES),
             self.clients.list(),
             self.groups.list(),
@@ -355,7 +389,9 @@ class AsyncInsights(AsyncResource, tags=["insights"]):
         order, using only the rules and lists of the client's groups: an allow
         rule, exact or regex, lets the domain through; else an exact deny rule
         blocks it; else an allowlist lets it through; else a blocklist blocks
-        it; else a regex deny rule blocks it. It changes nothing.
+        it; else a regex deny rule blocks it. Before any of these, `overrides`
+        and `allowances` name the clients and groups it treats differently for
+        now. It changes nothing.
 
         Args:
             domain: The domain, such as `ads.example.com`.
@@ -375,9 +411,10 @@ class AsyncInsights(AsyncResource, tags=["insights"]):
 
         It gathers the device with the IP address from the Pi-hole's network
         table (its MAC address, maker, hostnames and activity), the client
-        records that match it, the names of their groups, and its newest
-        queries. Use it to identify a device seen in the query log or the top
-        clients. A device's groups come from the first kind of client record
+        records that match it, the names of their groups, its newest queries,
+        and whether blocking is on for it. Use it to identify a device seen in
+        the query log or the top clients, or to see why nothing is blocked for
+        one. A device's groups come from the first kind of client record
         that matches it, in this order: IP address or subnet, MAC address,
         hostname, interface; with none, it's in the Default group only. An
         address that isn't an IP address is refused. It changes nothing.
@@ -389,6 +426,7 @@ class AsyncInsights(AsyncResource, tags=["insights"]):
         _check_address(address)
         return _explain_client(
             address,
+            await self.dns.blocking(),
             await self.network.devices(max_devices=_MAX_DEVICES, max_addresses=_MAX_ADDRESSES),
             await self.clients.list(),
             await self.groups.list(),
