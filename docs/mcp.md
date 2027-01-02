@@ -39,9 +39,9 @@ To give the server your Pi-hole, save it once with `gravitywell setup`. It needs
 uvx gravitywell setup
 ```
 
-It asks for the URL and an [application password](connecting.md#using-an-application-password), and logs in to check them. `gravitywell mcp` then serves the saved primary.
+It asks for the URL and an [application password](connecting.md#using-an-application-password), and logs in to check them. `gravitywell mcp` then serves it.
 
-To serve the secondary on its own, run `gravitywell mcp --pihole secondary`. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](connecting.md#saving-them-elsewhere).
+With several saved, it serves the first in the file. To serve another on its own, run `gravitywell mcp --pihole garage`, with its name. To keep the saved Pi-holes elsewhere, see [Saving them elsewhere](connecting.md#saving-them-elsewhere).
 
 ## Serving the Pi-hole the environment names
 
@@ -57,11 +57,13 @@ gravitywell --env mcp
 
 `gravitywell-mcp` needs no `--env`: it uses the environment's Pi-holes when a URL or password is set there, and the saved ones otherwise. It also reads `GRAVITYWELL_ACCESS`, the [access level](#choosing-what-the-tools-may-do), which `--access` overrides.
 
-## Serving two Pi-holes
+## Serving several Pi-holes
 
-With a secondary saved, or [named by the environment](connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-two-pi-holes-statistics) both Pi-holes' statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
+With more than one Pi-hole saved, or [a second named by the environment](connecting.md#naming-a-secondary), the server adds `insights_combined_stats`. It [combines](statistics.md#combining-several-pi-holes-statistics) every Pi-hole's statistics, so a model asked how much the network blocked doesn't answer from one Pi-hole's share. It's read-only.
 
-With `--access destructive`, it also adds `dns_set_blocking_on_both`, which turns blocking on or off on both Pi-holes at once, such as to [pause it](blocking.md#pausing-both-pi-holes) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the other, and says which failed.
+With `--access destructive`, it also adds `dns_set_blocking_on_all`, which turns blocking on or off on every Pi-hole at once, such as to [pause it](blocking.md#pausing-every-pi-hole) for the network, or for one client or group. If one doesn't answer, or doesn't know the client, it still changes the others, and says which failed.
+
+Its other tools see the first Pi-hole only. With `--pihole`, the server leaves these two tools out.
 
 To keep their rules, lists and settings the same, put them in [a cluster](clusters.md).
 
@@ -73,11 +75,11 @@ To use it in every project, add it with `claude mcp add`:
 claude mcp add --scope user pihole -- uvx gravitywell-mcp@latest
 ```
 
-To change blocking on both Pi-holes, add `--access destructive`. To manage the secondary on its own, add a second server, such as `pihole-secondary`, with `--pihole secondary`.
+To change blocking on every Pi-hole, add `--access destructive`. To manage another Pi-hole on its own, add a second server, such as `pihole-garage`, with `--pihole garage`.
 
 ## Adding it to Claude Desktop
 
-To set it up without a terminal, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. Claude Desktop asks for the Pi-hole's address, an [application password](connecting.md#using-an-application-password) and the [access level](#choosing-what-the-tools-may-do). It has optional fields for a [second Pi-hole](#serving-two-pi-holes).
+To set it up without a terminal, download `gravitywell-mcp.mcpb` from the [latest release](https://github.com/slatecipher/gravitywell/releases/latest) and open it. Claude Desktop asks for the Pi-hole's address, an [application password](connecting.md#using-an-application-password) and the [access level](#choosing-what-the-tools-may-do). It has optional fields for a [second Pi-hole](#serving-several-pi-holes).
 
 To use the saved Pi-holes instead, or to add it to a project's `.mcp.json` in Claude Code, add the server to `mcpServers`:
 
@@ -185,12 +187,12 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 | `cluster` | The state of the cluster the Pi-hole is in, and the clusters on its network. |
 | `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
 | `dhcp` | The DHCP server's leases. |
-| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_both` with a secondary. |
+| `dns` | The blocking status, and switching it, and `dns_set_blocking_on_all` with several Pi-holes. |
 | `domains` | Allow and deny rules. |
 | `groups` | Groups of clients. |
 | `history` | Query counts over time. |
 | `info` | Versions, resources, sensors, FTL's state, diagnosis messages. |
-| `insights` | The tools that answer in one call, and `insights_combined_stats` with a secondary. |
+| `insights` | The tools that answer in one call, and `insights_combined_stats` with several Pi-holes. |
 | `lists` | Blocklists and allowlists. |
 | `logs` | The DNS resolver's, FTL's and the web server's logs. |
 | `network` | The devices the Pi-hole has seen, and its machine's interfaces and routes. |
@@ -229,7 +231,7 @@ An IPv6 address goes in brackets, as in a URL, so `--http ::1` is refused.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--pihole primary\|secondary` | `primary` | The Pi-hole to serve, [saved](#serving-a-saved-pi-hole) or named by the environment. |
+| `--pihole NAME` | the first, with the [tools for all](#serving-several-pi-holes) | The one Pi-hole to serve, [saved](#serving-a-saved-pi-hole), or `primary` or `secondary` from the environment. |
 | `--access read\|write\|destructive` | `read` | [What the tools may do](#choosing-what-the-tools-may-do). |
 | `--areas LIST` | every area | The [areas](#serving-fewer-tools) to serve, comma-separated. |
 | `--http [HOST][:PORT]` | stdio | Serves [over HTTP](#serving-it-over-http). |
@@ -251,7 +253,7 @@ The server's instructions tell the model:
 - **Where to start:** `insights_check_health` for health, and `padd_summary` for activity.
 - **Which tool answers what:** `insights_explain_domain` and `insights_explain_client` for their questions.
 - **That times are in UTC.**
-- **With a secondary:** to use `insights_combined_stats` for the network, and to change blocking on both with `dns_set_blocking_on_both`.
+- **With several Pi-holes:** their names, to use `insights_combined_stats` for the network, and to change blocking on all of them with `dns_set_blocking_on_all`.
 
 A tool that fails returns an error the model can act on, such as the setting to turn on after a `403`. Errors never hold the session or the password.
 
@@ -286,6 +288,30 @@ It takes an `AsyncPiHole`, and the same choices as the command:
 
 - **`areas`:** the areas to serve.
 - **`access`:** an `Access`, or its value, such as `"write"`. `Access.READ` is the default.
-- **`secondary=`:** another `AsyncPiHole`, to add the two-Pi-hole tools.
+- **`others=`:** the network's other Pi-holes, to add the [tools for all](#serving-several-pi-holes).
 
 An unknown area or access level raises a `ValueError` that lists them. The server closes the clients, logging out, when it stops.
+
+### Giving it several Pi-holes
+
+To serve every saved Pi-hole, make a client for each, with its `name`. The model sees those names:
+
+<!-- docs_src/mcp/several.py -->
+```python
+from gravitywell import AsyncPiHole, PiHoleAuth
+from gravitywell.config import load_config
+from gravitywell.mcp import create_server
+
+api, *others = [
+    AsyncPiHole(
+        config.url, auth=PiHoleAuth(config.password), name=config.name, verify=config.verify
+    )
+    for config in load_config()
+]
+server = create_server(api, others=others)
+
+if __name__ == "__main__":
+    server.run()
+```
+
+Without a `name`, a client is called by its host. Two with the same name raise a `ValueError`, as the model couldn't tell them apart.

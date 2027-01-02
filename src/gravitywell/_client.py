@@ -2,7 +2,7 @@
 
 `PiHole` and `AsyncPiHole` mount one resource per API area, `insights` first,
 so its tools lead `list_tools`. They take only what a Pi-hole needs: the URL,
-a required `auth=`, `verify=` and `transport=`.
+a required `auth=`, `name=`, `verify=` and `transport=`.
 
 - The base URL's path is set to `/api`, so callers pass the Pi-hole's URL with
   or without it, and resource prefixes are relative to `/api`.
@@ -51,11 +51,14 @@ class _BasePiHole[TransportT: BaseTransport | AsyncBaseTransport]:
     `TransportT` is the client's kind of transport, sync or async.
     """
 
+    name: str
+
     def __init__(
         self,
         base_url: URL | str,
         *,
         auth: PiHoleAuth,
+        name: str | None = None,
         verify: ssl.SSLContext | bool = True,
         transport: TransportT | None = None,
     ) -> None:
@@ -82,6 +85,9 @@ class _BasePiHole[TransportT: BaseTransport | AsyncBaseTransport]:
                 replaced.
             auth: Logs in to the Pi-hole and sends its session on requests.
                 Closing the client logs out.
+            name: What to call the Pi-hole where several are told apart, such
+                as in the combined statistics: its `name` attribute. By
+                default, its host, such as `pi.hole`.
             verify: How to check the Pi-hole's HTTPS certificate: an
                 `ssl.SSLContext` that trusts Pi-hole's self-signed one, or
                 `False` to skip the check.
@@ -93,6 +99,7 @@ class _BasePiHole[TransportT: BaseTransport | AsyncBaseTransport]:
         # `super()` is `ClientX` or `AsyncClientX`, next in the subclass's MRO,
         # which pyright can't see from this class.
         cast("Any", super()).__init__(base_url, auth=auth, verify=verify, transport=transport)
+        self.name = name or base_url.host
 
 
 class PiHole(_BasePiHole[BaseTransport], ClientX, user_agent=f"gravitywell/{__version__}", error_model=ErrorResponse):

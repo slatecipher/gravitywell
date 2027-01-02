@@ -1,6 +1,6 @@
 """Combine several Pi-holes' statistics: `combine_stats` and `acombine_stats`.
 
-A network with two Pi-holes, each a DNS server its devices may use, has its
+A network with several Pi-holes, each a DNS server its devices may use, has its
 activity split between them. These add up what can be added up, and count
 what can't, such as active clients, by what they count:
 
@@ -37,6 +37,9 @@ from gravitywell.models import (
 _MAX_CLIENTS = 10_000
 _NO_PI_HOLES = "Pass at least one Pi-hole."
 
+# A Pi-hole's name and host.
+type _Id = tuple[str, str]
+
 
 @dataclass(frozen=True)
 class _Replies:
@@ -66,7 +69,7 @@ def reason(error: httpx2.HTTPError) -> str:
 
 
 def _failure(api: PiHole | AsyncPiHole, error: httpx2.HTTPError) -> PiHoleFailure:
-    return PiHoleFailure(host=_host(api), error=f"It {reason(error)}.")
+    return PiHoleFailure(name=api.name, host=_host(api), error=f"It {reason(error)}.")
 
 
 def _fetch(api: PiHole) -> _Replies:
@@ -105,7 +108,7 @@ def _client_key(host: str, ip: str) -> tuple[str, str]:
     return (host if loopback else "", ip)
 
 
-def _active_clients(answered: list[tuple[str, _Replies]]) -> int | None:
+def _active_clients(answered: list[tuple[_Id, _Replies]]) -> int | None:
     """Count the distinct clients, or `None` if a Pi-hole hides its clients.
 
     A privacy level that hides clients empties the top list, though the
@@ -113,10 +116,10 @@ def _active_clients(answered: list[tuple[str, _Replies]]) -> int | None:
     """
     if any(replies.summary.clients.active and not replies.clients.clients for _, replies in answered):
         return None
-    return len({_client_key(host, client.ip) for host, replies in answered for client in replies.clients.clients})
+    return len({_client_key(host, client.ip) for (_, host), replies in answered for client in replies.clients.clients})
 
 
-def _history(answered: list[tuple[str, _Replies]]) -> list[ActivitySlot]:
+def _history(answered: list[tuple[_Id, _Replies]]) -> list[ActivitySlot]:
     """Add up the slots by time: FTL aligns its 10-minute slots to the clock."""
     slots: dict[datetime, ActivitySlot] = {}
     for _, replies in answered:
@@ -136,7 +139,7 @@ def _history(answered: list[tuple[str, _Replies]]) -> list[ActivitySlot]:
     return [slots[timestamp] for timestamp in sorted(slots)]
 
 
-def _queries(answered: list[tuple[str, _Replies]]) -> CombinedQueries:
+def _queries(answered: list[tuple[_Id, _Replies]]) -> CombinedQueries:
     summaries = [replies.summary.queries for _, replies in answered]
     total = sum(queries.total for queries in summaries)
     blocked = sum(queries.blocked for queries in summaries)
@@ -154,7 +157,11 @@ def _combine(
     apis: tuple[PiHole, ...] | tuple[AsyncPiHole, ...], results: list[_Replies | httpx2.HTTPError]
 ) -> CombinedStats:
     """Combine the Pi-holes' replies, or raise the first error if none came."""
-    answered = [(_host(api), result) for api, result in zip(apis, results, strict=True) if isinstance(result, _Replies)]
+    answered = [
+        ((api.name, _host(api)), result)
+        for api, result in zip(apis, results, strict=True)
+        if isinstance(result, _Replies)
+    ]
     if not answered:
         raise next(result for result in results if isinstance(result, httpx2.HTTPError))
     return CombinedStats(
@@ -164,6 +171,7 @@ def _combine(
         blocking=all(replies.blocking.blocking == "enabled" for _, replies in answered),
         piholes=[
             PiHoleStats(
+                name=name,
                 host=host,
                 summary=replies.summary,
                 blocking=replies.blocking,
@@ -171,7 +179,7 @@ def _combine(
                 updates=component_updates(replies.versions),
                 ftl_uptime_ms=replies.ftl.ftl.uptime,
             )
-            for host, replies in answered
+            for (name, host), replies in answered
         ],
         failed=[
             _failure(api, result)

@@ -114,43 +114,43 @@ def setup(*answers: str) -> Result:
 
 
 @pytest.mark.parametrize("password", [PASSWORD, ""], ids=["password", "no password"])
-def test_setup_saves_a_primary_pi_hole_that_logs_in(
-    password: str, config_dir: Path, reach: Callable[[Handler], None]
-) -> None:
+def test_setup_saves_a_pi_hole_that_logs_in(password: str, config_dir: Path, reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
-    result = setup("http://pi.hole", password, "n")
+    result = setup("", "http://pi.hole", password, "n")
 
     assert result.exit_code == 0, result.output
     assert "Logged in to Pi-hole v6.6 at http://pi.hole." in result.output
     assert f"Saved config.toml and credentials.toml in {config_dir}." in result.output
-    assert load_config().primary == PiHoleConfig("http://pi.hole", password, True)
+    assert load_config()["pihole"] == PiHoleConfig("pihole", "http://pi.hole", password, True)
 
 
-def test_setup_saves_a_secondary(config_dir: Path, reach: Callable[[Handler], None]) -> None:
+def test_setup_saves_another_pi_hole(config_dir: Path, reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
-    result = setup("http://primary.lan", PASSWORD, "y", "https://pi.hole", "false", "secondary-password")
+    result = setup(
+        "", "http://primary.lan", PASSWORD, "y", "garage", "https://pi.hole", "false", "secondary-password", "n"
+    )
 
     assert result.exit_code == 0, result.output
     assert f"Saved config.toml and credentials.toml in {config_dir}." in result.output
-    assert load_config().secondary == PiHoleConfig("https://pi.hole", "secondary-password", False)
+    assert load_config()["garage"] == PiHoleConfig("garage", "https://pi.hole", "secondary-password", False)
 
 
 def test_setup_checks_an_https_certificate_by_default(reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
     # An empty answer takes the default.
-    result = setup("https://pi.hole", "", PASSWORD, "n")
+    result = setup("", "https://pi.hole", "", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
-    assert load_config().primary.verify is True
+    assert load_config()["pihole"].verify is True
 
 
 def test_setup_never_shows_the_password(reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
-    result = setup("http://pi.hole", PASSWORD, "n")
+    result = setup("", "http://pi.hole", PASSWORD, "n")
 
     assert (result.exit_code, PASSWORD in result.output) == (0, False)
 
@@ -158,10 +158,10 @@ def test_setup_never_shows_the_password(reach: Callable[[Handler], None]) -> Non
 def test_setup_asks_again_for_a_url_that_isnt_one(reach: Callable[[Handler], None]) -> None:
     reach(pi_hole_v6)
 
-    result = setup("pi.hole", "http://pi.hole", PASSWORD, "n")
+    result = setup("", "pi.hole", "http://pi.hole", PASSWORD, "n")
 
     assert "Give an http:// or https:// URL, such as http://pi.hole." in result.output
-    assert load_config().primary.url == "http://pi.hole"
+    assert load_config()["pihole"].url == "http://pi.hole"
 
 
 def test_setup_saves_a_ca_file_as_an_absolute_path(
@@ -171,11 +171,11 @@ def test_setup_saves_a_ca_file_as_an_absolute_path(
     monkeypatch.chdir(tmp_path)
     shutil.copy(CA_FILE, tmp_path / "ca.pem")
 
-    result = setup("https://pi.hole", "ca.pem", PASSWORD, "n")
+    result = setup("", "https://pi.hole", "ca.pem", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert f'verify = "{(tmp_path / "ca.pem").resolve()}"' in (config_dir / "config.toml").read_text()
-    assert isinstance(load_config().primary.verify, ssl.SSLContext)
+    assert isinstance(load_config()["pihole"].verify, ssl.SSLContext)
 
 
 @pytest.mark.parametrize(
@@ -190,10 +190,10 @@ def test_setup_asks_again_for_a_ca_file_it_cant_load(
     monkeypatch.chdir(tmp_path)
     (tmp_path / "not-a-ca.pem").write_text("Not a certificate.\n")
 
-    result = setup("https://pi.hole", answer, "false", PASSWORD, "n")
+    result = setup("", "https://pi.hole", answer, "false", PASSWORD, "n")
 
     assert f"Error: {message}{(tmp_path / answer).resolve()}" in result.output
-    assert load_config().primary.verify is False
+    assert load_config()["pihole"].verify is False
 
 
 @pytest.mark.parametrize(
@@ -229,11 +229,11 @@ def test_setup_says_what_went_wrong_and_saves_anyway_if_asked(
 ) -> None:
     reach(handler)
 
-    result = setup("http://pi.hole", PASSWORD, "y", "n")
+    result = setup("", "http://pi.hole", PASSWORD, "y", "n")
 
     assert result.exit_code == 0, result.output
     assert f"{problem} Save it anyway?" in result.output
-    assert load_config().primary == PiHoleConfig("http://pi.hole", PASSWORD, True)
+    assert load_config()["pihole"] == PiHoleConfig("pihole", "http://pi.hole", PASSWORD, True)
 
 
 def test_setup_asks_again_when_you_dont_save_a_pi_hole_that_failed(reach: Callable[[Handler], None]) -> None:
@@ -249,12 +249,12 @@ def test_setup_asks_again_when_you_dont_save_a_pi_hole_that_failed(reach: Callab
     reach(handler)
 
     # The second time, an empty answer keeps the URL given the first time.
-    result = setup("http://pi.hole", "wrong-password", "n", "", PASSWORD, "n")
+    result = setup("", "http://pi.hole", "wrong-password", "n", "", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert "URL, such as http://pi.hole [http://pi.hole]:" in result.output
     assert logins == ["wrong-password", PASSWORD]
-    assert load_config().primary.password == PASSWORD
+    assert load_config()["pihole"].password == PASSWORD
 
 
 def test_setup_asks_before_updating_saved_pi_holes(
@@ -267,12 +267,12 @@ def test_setup_asks_before_updating_saved_pi_holes(
 
     assert declined.exit_code == 1
     assert f"Pi-holes are saved in {config_dir}. Update them? [Y/n]" in declined.output
-    assert load_config().primary.password == "old-password"
+    assert load_config()["primary"].password == "old-password"
 
     updated = setup("y", "http://pi.hole", PASSWORD, "n")
 
     assert updated.exit_code == 0, updated.output
-    assert load_config().primary == PiHoleConfig("http://pi.hole", PASSWORD, True)
+    assert load_config()["primary"] == PiHoleConfig("primary", "http://pi.hole", PASSWORD, True)
 
 
 @pytest.fixture
@@ -310,9 +310,9 @@ def test_setup_keeps_each_saved_answer_you_press_enter_for(
     write_config(PINNED + SECONDARY, primary="saved-primary", secondary="saved-secondary")
     before = (config_dir / "config.toml").read_text(), (config_dir / "credentials.toml").read_text()
 
-    # Update them, then Enter for every question: URL, password, keep the
-    # secondary, its URL and password.
-    result = setup("", "", "", "", "", "")
+    # Update them, then Enter for every question: for each, whether to keep it,
+    # its URL and password, and then whether to add another.
+    result = setup("", "", "", "", "", "", "", "")
 
     assert result.exit_code == 0, result.output
     assert "URL, such as http://pi.hole [https://192.168.1.2]:" in result.output
@@ -321,7 +321,7 @@ def test_setup_keeps_each_saved_answer_you_press_enter_for(
     assert logins == ["saved-primary", "saved-secondary"]
     assert "saved-primary" not in result.output
     after = (config_dir / "config.toml").read_text(), (config_dir / "credentials.toml").read_text()
-    assert load_config().secondary == PiHoleConfig("http://secondary.lan", "saved-secondary", True)
+    assert load_config()["secondary"] == PiHoleConfig("secondary", "http://secondary.lan", "saved-secondary", True)
     assert [line for line in after[0].splitlines() if "=" in line] == [
         line for line in before[0].splitlines() if "=" in line
     ]
@@ -366,13 +366,44 @@ def test_setup_keeps_a_saved_ca_file_as_written(
     assert 'verify = "ca.pem"' in (config_dir / "config.toml").read_text()
 
 
-def test_setup_drops_the_secondary_you_dont_keep(write_config: WriteConfig, logins: list[str]) -> None:
+def test_setup_drops_a_pi_hole_you_dont_keep(write_config: WriteConfig, logins: list[str]) -> None:
     write_config(PRIMARY + SECONDARY, primary="saved-primary", secondary="saved-secondary")
 
-    result = setup("", "", "", "n")
+    result = setup("", "", "", "", "n", "n")
 
     assert result.exit_code == 0, result.output
-    assert load_config().secondary is None
+    assert [config.name for config in load_config()] == ["primary"]
+
+
+def test_setup_drops_the_first_pi_hole_you_dont_keep(write_config: WriteConfig, logins: list[str]) -> None:
+    write_config(PRIMARY + SECONDARY, primary="saved-primary", secondary="saved-secondary")
+
+    result = setup("", "n", "", "", "", "n")
+
+    assert result.exit_code == 0, result.output
+    assert [config.name for config in load_config()] == ["secondary"]
+
+
+def test_setup_asks_for_a_new_pi_hole_when_you_keep_none(write_config: WriteConfig, logins: list[str]) -> None:
+    write_config(PRIMARY + SECONDARY, primary="saved-primary", secondary="saved-secondary")
+
+    result = setup("", "n", "n", "garage", "http://garage.lan", PASSWORD, "n")
+
+    assert result.exit_code == 0, result.output
+    assert list(load_config()) == [PiHoleConfig("garage", "http://garage.lan", PASSWORD, True)]
+
+
+def test_setup_asks_again_for_a_name_it_cant_use(reach: Callable[[Handler], None]) -> None:
+    reach(pi_hole_v6)
+
+    result = setup(
+        "pi.hole", "upstairs", "http://up.lan", PASSWORD, "y", "upstairs", "garage", "http://garage.lan", PASSWORD, "n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Not a name for a Pi-hole: use letters, digits, - and _" in result.output
+    assert "There's already one named upstairs." in result.output
+    assert [config.name for config in load_config()] == ["upstairs", "garage"]
 
 
 def test_setup_pihole_updates_only_that_pi_hole(config_dir: Path, write_config: WriteConfig, logins: list[str]) -> None:
@@ -383,27 +414,36 @@ def test_setup_pihole_updates_only_that_pi_hole(config_dir: Path, write_config: 
     assert result.exit_code == 0, result.output
     assert "The primary Pi-hole" not in result.output
     assert logins == ["new-password"]
-    configs = load_config()
-    assert (configs.primary.password, configs.secondary and configs.secondary.password) == (
-        "saved-primary",
-        "new-password",
-    )
+    assert [config.password for config in load_config()] == ["saved-primary", "new-password"]
 
 
-def test_setup_pihole_adds_a_secondary(write_config: WriteConfig, logins: list[str]) -> None:
+def test_setup_pihole_adds_one_of_a_new_name_once_you_say_so(write_config: WriteConfig, logins: list[str]) -> None:
     write_config(PRIMARY, primary="saved-primary")
 
-    result = CliRunner().invoke(cli, ["setup", "--pihole", "secondary"], input="http://pi-2.lan\nsecond\n")
+    declined = CliRunner().invoke(cli, ["setup", "--pihole", "garage"], input="n\n")
+    added = CliRunner().invoke(cli, ["setup", "--pihole", "garage"], input="y\nhttp://garage.lan\nsecond\n")
+
+    assert declined.exit_code == 1
+    assert "No Pi-hole is named garage: there's primary. Add it? [Y/n]" in declined.output
+    assert added.exit_code == 0, added.output
+    assert list(load_config()) == [
+        PiHoleConfig("primary", "http://primary.lan", "saved-primary", True),
+        PiHoleConfig("garage", "http://garage.lan", "second", True),
+    ]
+
+
+def test_setup_pihole_names_the_first_one_too(logins: list[str]) -> None:
+    result = CliRunner().invoke(cli, ["setup", "--pihole", "garage"], input="http://garage.lan\nfirst\n")
 
     assert result.exit_code == 0, result.output
-    assert load_config().secondary == PiHoleConfig("http://pi-2.lan", "second", True)
+    assert load_config()["garage"].password == "first"
 
 
-def test_setup_pihole_needs_saved_pi_holes(config_dir: Path) -> None:
-    result = CliRunner().invoke(cli, ["setup", "--pihole", "primary"])
+def test_setup_pihole_refuses_a_name_it_cant_save() -> None:
+    result = CliRunner().invoke(cli, ["setup", "--pihole", "my pi"])
 
     assert result.exit_code == 2
-    assert f"No Pi-hole is saved in {config_dir}: run `gravitywell setup` first." in result.output
+    assert "Not a name for a Pi-hole" in result.output
 
 
 def test_setup_offers_to_replace_saved_files_it_cant_read(
@@ -412,12 +452,12 @@ def test_setup_offers_to_replace_saved_files_it_cant_read(
     # gravitywell 0.7 saved the passwords in primary.env: no credentials.toml.
     write_config(PRIMARY)
 
-    result = setup("y", "http://pi.hole", PASSWORD, "n")
+    result = setup("y", "primary", "http://pi.hole", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert "Can't read " in result.output
     assert f"Replace the Pi-holes saved in {config_dir}? [y/N]" in result.output
-    assert load_config().primary.password == PASSWORD
+    assert load_config()["primary"].password == PASSWORD
 
 
 def trust(*args: str, answers: str | None = None) -> Result:
@@ -437,15 +477,13 @@ def test_trust_save_pins_a_saved_pi_hole_and_keeps_the_rest(
 
     assert result.exit_code == 0, result.output
     assert served == [("192.168.1.2", 8443)]
-    assert f"Saved the primary's key pin in {config_dir / 'config.toml'}." in result.output
+    assert f"Saved primary's key pin in {config_dir / 'config.toml'}." in result.output
     config = (config_dir / "config.toml").read_text()
     assert f'key_pin = "{SAVED_PIN}"' in config
     assert "verify = false" not in config
     configs = load_config()
-    assert (configs.primary.password, configs.secondary) == (
-        "saved-primary",
-        PiHoleConfig("http://secondary.lan", "saved-secondary", True),
-    )
+    assert configs["primary"].password == "saved-primary"
+    assert configs["secondary"] == PiHoleConfig("secondary", "http://secondary.lan", "saved-secondary", True)
 
 
 def test_trust_save_replaces_a_pin_that_changed(
@@ -486,11 +524,11 @@ def test_trust_save_leaves_the_files_as_they_were(
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["--save", "secondary"], "No secondary is saved: save one with `gravitywell setup --pihole secondary`."),
+        (["--save", "garage"], "No Pi-hole is named garage: there's primary."),
         (["--save", "primary", "pi.hole"], "Give HOST or --save, not both"),
-        ([], "Give the Pi-hole's HOST, or --save primary or --save secondary"),
+        ([], "Give the Pi-hole's HOST, or --save NAME"),
     ],
-    ids=["no secondary", "both", "neither"],
+    ids=["no such name", "both", "neither"],
 )
 def test_trust_says_what_to_give(
     args: list[str], message: str, write_config: WriteConfig, served: list[tuple[str, int]]
@@ -531,10 +569,10 @@ def test_setup_saves_in_the_folder_config_names(tmp_path: Path, reach: Callable[
     reach(pi_hole_v6)
     directory = tmp_path / "elsewhere"
 
-    result = CliRunner().invoke(cli, ["--config", str(directory), "setup"], input="http://pi.hole\n\nn\n")
+    result = CliRunner().invoke(cli, ["--config", str(directory), "setup"], input="\nhttp://pi.hole\n\nn\n")
 
     assert result.exit_code == 0, result.output
-    assert load_config(directory=directory).primary == PiHoleConfig("http://pi.hole", "", True)
+    assert load_config(directory=directory)["pihole"] == PiHoleConfig("pihole", "http://pi.hole", "", True)
 
 
 def test_setup_refuses_the_environment() -> None:
@@ -585,7 +623,7 @@ def test_setup_shows_an_https_pi_holes_certificate_and_saves_its_key_pin(
         "gravitywell._cli.trust.fetch_certificate", lambda host, port: fetched.append((host, port)) or PIHOLE_DER
     )
 
-    result = setup("https://192.168.1.2:8443", "y", PASSWORD, "n")
+    result = setup("", "https://192.168.1.2:8443", "y", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert fetched == [("192.168.1.2", 8443)]
@@ -594,7 +632,7 @@ def test_setup_shows_an_https_pi_holes_certificate_and_saves_its_key_pin(
     assert "Subject:      CN=pi.hole" in result.output
     assert f'key_pin = "{pin}"' in (config_dir / "config.toml").read_text()
     assert "verify" not in (config_dir / "config.toml").read_text()
-    assert isinstance(load_config().primary.verify, ssl.SSLContext)
+    assert isinstance(load_config()["pihole"].verify, ssl.SSLContext)
 
 
 def test_setup_asks_how_to_check_a_certificate_you_dont_trust(
@@ -603,10 +641,10 @@ def test_setup_asks_how_to_check_a_certificate_you_dont_trust(
     reach(pi_hole_v6)
     monkeypatch.setattr("gravitywell._cli.trust.fetch_certificate", lambda host, port: PIHOLE_DER)
 
-    result = setup("https://pi.hole", "n", "false", PASSWORD, "n")
+    result = setup("", "https://pi.hole", "n", "false", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
-    assert load_config().primary.verify is False
+    assert load_config()["pihole"].verify is False
 
 
 def test_setup_asks_how_to_check_a_certificate_it_cant_fetch(
@@ -614,12 +652,12 @@ def test_setup_asks_how_to_check_a_certificate_it_cant_fetch(
 ) -> None:
     reach(pi_hole_v6)
 
-    result = setup("https://pi.hole", "false", PASSWORD, "n")
+    result = setup("", "https://pi.hole", "false", PASSWORD, "n")
 
     assert result.exit_code == 0, result.output
     assert certificates == [("pi.hole", 443)]
     assert "Couldn't fetch its certificate: Connection refused." in result.output
-    assert load_config().primary.verify is False
+    assert load_config()["pihole"].verify is False
 
 
 def test_setup_fetches_no_certificate_for_http(
@@ -627,7 +665,7 @@ def test_setup_fetches_no_certificate_for_http(
 ) -> None:
     reach(pi_hole_v6)
 
-    setup("http://pi.hole", PASSWORD, "n")
+    setup("", "http://pi.hole", PASSWORD, "n")
 
     assert certificates == []
 
@@ -680,7 +718,7 @@ def test_trust_refuses_a_url_that_isnt_https(url: str) -> None:
     assert "Give the Pi-hole's host, such as 192.168.1.2, or its https:// URL." in result.output
 
 
-def test_trust_save_pins_the_secondary(
+def test_trust_save_pins_another_pi_hole(
     config_dir: Path, write_config: WriteConfig, served: list[tuple[str, int]]
 ) -> None:
     write_config(
@@ -693,7 +731,7 @@ def test_trust_save_pins_the_secondary(
 
     assert result.exit_code == 0, result.output
     assert served == [("192.168.1.3", 443)]
-    assert load_config().primary == PiHoleConfig("http://primary.lan", "saved-primary", True)
+    assert load_config()["primary"] == PiHoleConfig("primary", "http://primary.lan", "saved-primary", True)
     assert (
         f'[secondary]\nurl = "https://192.168.1.3"\nkey_pin = "{SAVED_PIN}"' in (config_dir / "config.toml").read_text()
     )

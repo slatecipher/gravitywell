@@ -6,7 +6,7 @@ subcommand takes it with `@pass_pi_holes`:
     @click.command()
     @pass_pi_holes
     def mcp_command(pi_holes: PiHoles) -> None:
-        api, secondary = pi_holes.for_server("primary")
+        api, others = pi_holes.for_server()
         ...
 
 It reads nothing until a subcommand asks, so `setup` and `--help` work with
@@ -18,7 +18,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Literal
 
 import click
 
@@ -26,7 +25,7 @@ from gravitywell import AsyncPiHole, PiHoleAuth
 from gravitywell._config import (
     CONFIG_FILE,
     CREDENTIALS_FILE,
-    SavedPiHoles,
+    SavedPiHole,
     default_dir,
     load_saved,
 )
@@ -86,7 +85,7 @@ class PiHoles:
             )
         return default_dir() if self._source.config is None else self._source.config
 
-    def saved(self) -> SavedPiHoles:
+    def saved(self) -> list[SavedPiHole]:
         """Read the saved Pi-holes as written, for a subcommand to change.
 
         Raises:
@@ -96,30 +95,29 @@ class PiHoles:
         directory = self.directory
         return _load_saved(directory, lambda: load_saved(directory=directory))
 
-    def for_server(self, pihole: Literal["primary", "secondary"]) -> tuple[AsyncPiHole, AsyncPiHole | None]:
-        """Return async clients: the one to serve, and a secondary, if any.
+    def for_server(self, name: str | None = None) -> tuple[AsyncPiHole, list[AsyncPiHole]]:
+        """Return async clients: the one to serve, and the others to add.
 
-        The second is the secondary when serving the primary and there is one,
-        else `None`: a secondary is served alone. The caller closes both.
+        Without a name, they're the first Pi-hole, and the rest. The one
+        `name` chooses is served alone. The caller closes them all.
 
         Raises:
-            click.UsageError: For the secondary, if there is none.
+            click.UsageError: If there's none of that name.
         """
-        if pihole == "primary":
-            configs = self._configs
-            other = None if configs.secondary is None else _async_client(configs.secondary)
-            return _async_client(configs.primary), other
-        secondary = self._configs.secondary
-        if secondary is None:
-            raise click.UsageError(f"There's no secondary to serve: {self._add_secondary}.")
-        return _async_client(secondary), None
+        configs = self._configs
+        if name is None:
+            api, *others = [_async_client(config) for config in configs]
+            return api, others
+        if name not in configs:
+            names = ", ".join(config.name for config in configs)
+            raise click.UsageError(f"No Pi-hole is named {name}: there's {names}. {self._how_to_add(name)}")
+        return _async_client(configs[name]), []
 
-    @property
-    def _add_secondary(self) -> str:
-        """How to give a secondary, for messages."""
+    def _how_to_add(self, name: str) -> str:
+        """How to add a Pi-hole of that name, for messages."""
         if self._source.from_env:
-            return "set PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD"
-        return "save one with `gravitywell setup`"
+            return "PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD name the secondary."
+        return f"Save it with `gravitywell setup --pihole {name}`."
 
     @cached_property
     def _configs(self) -> PiHoleConfigs:
@@ -144,7 +142,7 @@ def _command() -> str:
 
 
 def _async_client(config: PiHoleConfig) -> AsyncPiHole:
-    return AsyncPiHole(config.url, auth=PiHoleAuth(config.password), verify=config.verify)
+    return AsyncPiHole(config.url, auth=PiHoleAuth(config.password), name=config.name, verify=config.verify)
 
 
 # For a missing credentials.toml, which gravitywell 0.7 and earlier didn't save.

@@ -180,6 +180,7 @@ def test_each_pi_hole_keeps_what_doesn_t_add_up(route: Route) -> None:
 
     primary, secondary = stats.piholes
     assert (primary.host, secondary.host) == ("primary.lan", "192.168.1.3")
+    assert (primary.name, secondary.name) == ("primary.lan", "192.168.1.3")
     assert (primary.summary.queries.total, secondary.summary.queries.total) == (100, 300)
     assert (primary.messages, primary.ftl_uptime_ms, primary.blocking.blocking) == (2, 925.3, "enabled")
     assert primary.updates == []
@@ -202,6 +203,17 @@ def test_a_pi_hole_that_doesn_t_answer_is_left_out_and_said_why_without_its_url(
         ("192.168.1.3", "It couldn't be reached (ConnectError)."),
         ("third.lan", "It answered with an error (500)."),
     ]
+
+
+def test_a_client_s_name_says_which_pi_hole_is_which(route: Route) -> None:
+    with (
+        PiHole(PRIMARY_URL, auth=PiHoleAuth(PASSWORD), name="upstairs", transport=route(bodies())) as one,
+        PiHole(SECONDARY_URL, auth=PiHoleAuth(PASSWORD), name="garage", transport=httpx2.MockTransport(down)) as two,
+    ):
+        stats = combine_stats(one, two)
+
+    assert [(pihole.name, pihole.host) for pihole in stats.piholes] == [("upstairs", "primary.lan")]
+    assert [(failure.name, failure.host) for failure in stats.failed] == [("garage", "192.168.1.3")]
 
 
 def test_when_no_pi_hole_answers_the_first_one_s_error_is_raised() -> None:

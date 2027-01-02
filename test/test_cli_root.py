@@ -54,15 +54,15 @@ def probe() -> Iterator[Probe]:
     del cli.commands["probe"]
 
 
-def primary_url(pi_holes: PiHoles) -> str:
-    api, _ = pi_holes.for_server("primary")
-    return f"{api.base_url} {api.auth._password}"  # pyright: ignore[reportAttributeAccessIssue]
+def served_url(pi_holes: PiHoles) -> str:
+    api, _ = pi_holes.for_server()
+    return f"{api.base_url} {api.auth._password}"  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
 
 
-def test_the_saved_primary_is_used_by_default(write_config: WriteConfig, probe: Probe) -> None:
+def test_the_first_saved_pi_hole_is_used_by_default(write_config: WriteConfig, probe: Probe) -> None:
     write_config(PRIMARY, primary="saved-password")
 
-    result = probe(primary_url, env=ENV)
+    result = probe(served_url, env=ENV)
 
     assert result.output == "http://primary.lan/api/ saved-password\n", result.output
 
@@ -71,7 +71,7 @@ def test_config_reads_the_folder_given(tmp_path: Path, probe: Probe) -> None:
     (tmp_path / "config.toml").write_text(PRIMARY.replace("primary.lan", "elsewhere.lan"), encoding="utf-8")
     (tmp_path / "credentials.toml").write_text('[primary]\npassword = "elsewhere"\n', encoding="utf-8")
 
-    result = probe(primary_url, "--config", str(tmp_path))
+    result = probe(served_url, "--config", str(tmp_path))
 
     assert result.output == "http://elsewhere.lan/api/ elsewhere\n", result.output
 
@@ -79,7 +79,7 @@ def test_config_reads_the_folder_given(tmp_path: Path, probe: Probe) -> None:
 def test_env_uses_the_pi_hole_the_environment_names(write_config: WriteConfig, probe: Probe) -> None:
     write_config(PRIMARY, primary="saved-password")
 
-    result = probe(primary_url, "--env", env=ENV)
+    result = probe(served_url, "--env", env=ENV)
 
     assert result.output == "http://env.lan/api/ env-password\n", result.output
 
@@ -88,8 +88,8 @@ def test_an_env_file_is_read_as_written_and_variables_already_set_win(tmp_path: 
     env_file = tmp_path / "pi.env"
     env_file.write_text("PIHOLE_URL=http://file.lan\nPIHOLE_PASSWORD='pass $word ${HOME}'\n", encoding="utf-8")
 
-    from_file = probe(primary_url, "--env-file", str(env_file))
-    overridden = probe(primary_url, "--env-file", str(env_file), env={"PIHOLE_URL": "http://set.lan"})
+    from_file = probe(served_url, "--env-file", str(env_file))
+    overridden = probe(served_url, "--env-file", str(env_file), env={"PIHOLE_URL": "http://set.lan"})
 
     assert from_file.output == "http://file.lan/api/ pass $word ${HOME}\n", from_file.output
     assert overridden.output == "http://set.lan/api/ pass $word ${HOME}\n", overridden.output
@@ -100,7 +100,7 @@ def test_an_env_file_leaves_the_environment_as_it_was(tmp_path: Path, probe: Pro
     env_file.write_text("PIHOLE_URL=http://file.lan\nPIHOLE_PASSWORD=secret\n", encoding="utf-8")
 
     def password_in_the_environment(pi_holes: PiHoles) -> str:
-        pi_holes.for_server("primary")
+        pi_holes.for_server()
         return repr(os.environ.get("PIHOLE_PASSWORD"))
 
     result = probe(password_in_the_environment, "--env-file", str(env_file))
@@ -114,7 +114,7 @@ def test_the_environment_and_a_config_folder_dont_mix(option: str, tmp_path: Pat
     env_file.touch()
     args = [option] if option == "--env" else [option, str(env_file)]
 
-    result = probe(primary_url, *args, "--config", str(tmp_path))
+    result = probe(served_url, *args, "--config", str(tmp_path))
 
     assert result.exit_code == 2
     assert f"{option} names a Pi-hole of its own: leave out --config." in result.output
@@ -141,7 +141,7 @@ def test_the_environment_and_a_config_folder_dont_mix(option: str, tmp_path: Pat
     ],
 )
 def test_env_says_what_to_fix_in_the_environment(env: dict[str, str | None], message: str, probe: Probe) -> None:
-    result = probe(primary_url, "--env", env=ENV | env)
+    result = probe(served_url, "--env", env=ENV | env)
 
     assert result.exit_code == 2
     assert message in result.output
@@ -151,19 +151,19 @@ def test_env_says_what_to_fix_in_the_environment(env: dict[str, str | None], mes
 def test_env_reads_pihole_verify(value: str, verify: bool, monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
     passed: list[object] = []
 
-    def pi_hole(url: str, *, auth: object, verify: object) -> AsyncPiHole:
+    def pi_hole(url: str, *, auth: object, name: str, verify: object) -> AsyncPiHole:
         passed.append(verify)
-        return AsyncPiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
+        return AsyncPiHole(url, auth=auth, name=name, verify=verify)  # pyright: ignore[reportArgumentType]
 
     monkeypatch.setattr("gravitywell._cli.pi_holes.AsyncPiHole", pi_hole)
 
-    probe(primary_url, "--env", env=ENV | {"PIHOLE_VERIFY": value})
+    probe(served_url, "--env", env=ENV | {"PIHOLE_VERIFY": value})
 
     assert passed == [verify]
 
 
 def test_nothing_saved_says_how_to_save_and_where(config_dir: Path, probe: Probe) -> None:
-    result = probe(primary_url)
+    result = probe(served_url)
 
     assert result.exit_code == 2
     assert f"No Pi-hole is saved in {config_dir}: save one with `gravitywell setup`" in result.output
@@ -172,7 +172,7 @@ def test_nothing_saved_says_how_to_save_and_where(config_dir: Path, probe: Probe
 def test_a_wrong_saved_file_is_named(config_dir: Path, write_config: WriteConfig, probe: Probe) -> None:
     write_config('[primary]\nurl = "pi.hole"\nverify = true\n', primary="saved-password")
 
-    result = probe(primary_url)
+    result = probe(served_url)
 
     assert result.exit_code == 1
     assert f"url in [primary] of {config_dir / 'config.toml'}" in result.output
@@ -181,7 +181,7 @@ def test_a_wrong_saved_file_is_named(config_dir: Path, write_config: WriteConfig
 def test_a_saved_file_that_cant_be_read_is_named(config_dir: Path, write_config: WriteConfig, probe: Probe) -> None:
     write_config(PRIMARY)  # without credentials.toml
 
-    result = probe(primary_url)
+    result = probe(served_url)
 
     assert result.exit_code == 1
     assert f"Can't read {config_dir / 'credentials.toml'}" in result.output
@@ -198,7 +198,8 @@ def test_nothing_is_read_until_a_subcommand_asks(write_config: WriteConfig, prob
 
 def test_env_names_a_secondary_with_its_own_password(probe: Probe) -> None:
     def both(pi_holes: PiHoles) -> list[str]:
-        return [f"{api.base_url} {api.auth._password}" for api in pi_holes.for_server("primary") if api]  # pyright: ignore[reportAttributeAccessIssue]
+        api, others = pi_holes.for_server()
+        return [f"{each.base_url} {each.auth._password}" for each in (api, *others)]  # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess]
 
     result = probe(both, "--env", env=ENV | SECONDARY_ENV)
 
@@ -206,11 +207,9 @@ def test_env_names_a_secondary_with_its_own_password(probe: Probe) -> None:
 
 
 def test_empty_secondary_variables_name_none(probe: Probe) -> None:
-    result = probe(
-        lambda pi_holes: repr(pi_holes.for_server("primary")[1]), "--env", env=ENV | dict.fromkeys(SECONDARY_ENV, "")
-    )
+    result = probe(lambda pi_holes: repr(pi_holes.for_server()[1]), "--env", env=ENV | dict.fromkeys(SECONDARY_ENV, ""))
 
-    assert result.output == "None\n", result.output
+    assert result.output == "[]\n", result.output
 
 
 @pytest.mark.parametrize(
@@ -223,7 +222,7 @@ def test_empty_secondary_variables_name_none(probe: Probe) -> None:
     ],
 )
 def test_env_says_what_to_fix_in_the_secondary_s(env: dict[str, str | None], message: str, probe: Probe) -> None:
-    result = probe(primary_url, "--env", env=ENV | SECONDARY_ENV | env)
+    result = probe(served_url, "--env", env=ENV | SECONDARY_ENV | env)
 
     assert result.exit_code == 2
     assert message in result.output
@@ -238,21 +237,22 @@ def test_the_folder_is_the_saved_one_and_not_the_environment_s(config_dir: Path,
 
 
 @pytest.mark.parametrize(
-    ("pihole", "config", "served"),
+    ("name", "served"),
     [
-        pytest.param("primary", PRIMARY + SECONDARY, "http://primary.lan/api/ http://secondary.lan/api/", id="both"),
-        pytest.param("primary", PRIMARY, "http://primary.lan/api/ None", id="primary alone"),
-        pytest.param("secondary", PRIMARY + SECONDARY, "http://secondary.lan/api/ None", id="secondary alone"),
+        pytest.param(None, ["primary", "secondary", "garage"], id="the first, then the others"),
+        pytest.param("garage", ["garage"], id="one alone"),
+        pytest.param("primary", ["primary"], id="the first alone"),
     ],
 )
-def test_the_server_gets_the_pi_hole_to_serve_and_a_secondary(
-    pihole: str, config: str, served: str, write_config: WriteConfig, probe: Probe
+def test_the_server_gets_every_pi_hole_or_the_one_named_alone(
+    name: str | None, served: list[str], write_config: WriteConfig, probe: Probe
 ) -> None:
-    write_config(config, primary="saved-password", secondary="saved-password")
+    garage = '[garage]\nurl = "http://garage.lan"\nverify = true\n'
+    write_config(PRIMARY + SECONDARY + garage, primary="saved", secondary="saved", garage="saved")
 
-    def serve(pi_holes: PiHoles) -> str:
-        api, replica = pi_holes.for_server("primary" if pihole == "primary" else "secondary")
-        return f"{api.base_url} {None if replica is None else replica.base_url}"
+    def serve(pi_holes: PiHoles) -> list[str]:
+        api, others = pi_holes.for_server(name)
+        return [each.name for each in (api, *others)]
 
     result = probe(serve)
 
@@ -262,20 +262,20 @@ def test_the_server_gets_the_pi_hole_to_serve_and_a_secondary(
 @pytest.mark.parametrize(
     ("args", "config", "message"),
     [
-        pytest.param([], PRIMARY, "There's no secondary to serve: save one with `gravitywell setup`.", id="none saved"),
-        pytest.param(["--env"], None, "There's no secondary to serve: set PIHOLE_SECONDARY_URL and", id="env"),
+        pytest.param([], PRIMARY, "Save it with `gravitywell setup --pihole garage`.", id="saved"),
+        pytest.param(["--env"], None, "PIHOLE_SECONDARY_URL and PIHOLE_SECONDARY_PASSWORD name the", id="env"),
     ],
 )
-def test_the_server_needs_a_secondary_to_serve_it(
+def test_a_name_no_pi_hole_has_says_which_there_are(
     args: list[str], config: str | None, message: str, write_config: WriteConfig, probe: Probe
 ) -> None:
     if config is not None:
         write_config(config, primary="saved-password")
 
-    result = probe(lambda pi_holes: pi_holes.for_server("secondary"), *args, env=ENV)
+    result = probe(lambda pi_holes: pi_holes.for_server("garage"), *args, env=ENV)
 
     assert result.exit_code == 2
-    assert message in result.output
+    assert f"No Pi-hole is named garage: there's primary. {message}" in result.output
 
 
 REQUEST = httpx2.Request("PATCH", "https://pi.lan/api/config?detailed=true")
@@ -364,13 +364,13 @@ def test_other_errors_go_through(probe: Probe) -> None:
 def test_env_pins_pihole_key_pin(monkeypatch: pytest.MonkeyPatch, probe: Probe) -> None:
     passed: list[object] = []
 
-    def pi_hole(url: str, *, auth: object, verify: object) -> AsyncPiHole:
+    def pi_hole(url: str, *, auth: object, name: str, verify: object) -> AsyncPiHole:
         passed.append(verify)
-        return AsyncPiHole(url, auth=auth, verify=verify)  # pyright: ignore[reportArgumentType]
+        return AsyncPiHole(url, auth=auth, name=name, verify=verify)  # pyright: ignore[reportArgumentType]
 
     monkeypatch.setattr("gravitywell._cli.pi_holes.AsyncPiHole", pi_hole)
 
-    result = probe(primary_url, "--env", env=ENV | {"PIHOLE_KEY_PIN": PIN})
+    result = probe(served_url, "--env", env=ENV | {"PIHOLE_KEY_PIN": PIN})
 
     assert result.exit_code == 0, result.output
     (context,) = passed

@@ -17,8 +17,8 @@ Every public name in gravitywell, and each method on a client: the Pi-hole endpo
 ## Clients
 
 ```py
-PiHole(base_url, *, auth, verify=True, transport=None)
-AsyncPiHole(base_url, *, auth, verify=True, transport=None)
+PiHole(base_url, *, auth, name=None, verify=True, transport=None)
+AsyncPiHole(base_url, *, auth, name=None, verify=True, transport=None)
 ```
 
 `PiHole` is an `httpx2.Client`, and `AsyncPiHole` an `httpx2.AsyncClient`, with the same methods as `async def`. See [Connecting to a Pi-hole](connecting.md) and [Async clients](async.md).
@@ -27,6 +27,7 @@ AsyncPiHole(base_url, *, auth, verify=True, transport=None)
 |---|---|
 | `base_url` | The Pi-hole's URL, such as `http://pi.hole`. The client sets its path to `/api`. |
 | `auth` | A `PiHoleAuth`. |
+| `name` | What to call the Pi-hole where several are told apart. Its host by default, and the client's `name` attribute. |
 | `verify` | `True`, `False` to skip the check, or an `ssl.SSLContext`, such as from `gravitywell.tls`. |
 | `transport` | An `httpx2` transport in place of the network, for tests. |
 
@@ -62,9 +63,9 @@ clients call it in the event loop, so it should be quick.
 
 <!-- /api -->
 
-## Two Pi-holes
+## Several Pi-holes
 
-See [Combining two Pi-holes' statistics](statistics.md#combining-two-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
+See [Combining several Pi-holes' statistics](statistics.md#combining-several-pi-holes-statistics). `acombine_stats` takes `AsyncPiHole` clients, and is otherwise the same.
 
 <!-- api: gravitywell.combine_stats -->
 
@@ -117,15 +118,14 @@ From `gravitywell.config`. See [Saving your Pi-holes](connecting.md#saving-your-
 load_config(*, directory: Path | None = None) -> PiHoleConfigs
 ```
 
-Load the saved Pi-holes: the primary, and the secondary if there is one.
+Load the saved Pi-holes, however many there are.
 
 It reads each Pi-hole's URL and certificate check from `config.toml`, and
 its password from the section of the same name in `credentials.toml`, in
 `directory`, or else in `$GRAVITYWELL_CONFIG_DIR`,
 `$XDG_CONFIG_HOME/gravitywell` or `~/.config/gravitywell`, the first set.
 It reads only those files: `PIHOLE_URL` and `PIHOLE_PASSWORD` in the
-environment don't count, as they're for `load_env()`. The secondary is
-`None` only when `config.toml` has no `[secondary]` section: one with a
+environment don't count, as they're for `load_env()`. A Pi-hole with a
 wrong value raises, rather than being skipped.
 
 | Argument | Description |
@@ -135,7 +135,7 @@ wrong value raises, rather than being skipped.
 | Error | Raised |
 |---|---|
 | `FileNotFoundError` | If `config.toml`, `credentials.toml` or a CA file is missing. |
-| `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no `[primary]` section or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both. |
+| `ValueError` | If `config.toml` or `credentials.toml` isn't valid TOML, `config.toml` has no Pi-hole or has a wrong value, a Pi-hole has no password, or a CA file holds no certificate. A Pi-hole's section has `verify` or `key_pin`, not both, and its name holds only letters, digits, `-` and `_`. |
 
 <!-- /api -->
 
@@ -150,9 +150,11 @@ Load the Pi-holes the environment names, as `gravitywell --env` does.
 The primary comes from `PIHOLE_URL` and `PIHOLE_PASSWORD`, with
 `PIHOLE_KEY_PIN` or `PIHOLE_VERIFY` for its HTTPS certificate. The
 secondary comes from the same variables with `PIHOLE_SECONDARY_`, and is
-`None` only when none of those has a value: one half set raises, rather
-than being skipped. An empty variable counts as not set, but a password
-may be empty, for a Pi-hole without one. It never reads the saved files.
+left out only when none of those has a value: one half set raises, rather
+than being skipped. They're named `primary` and `secondary`. For more than
+two, save them, and use `load_config()`. An empty variable counts as not
+set, but a password may be empty, for a Pi-hole without one. It never reads
+the saved files.
 
 | Argument | Description |
 |---|---|
@@ -168,37 +170,37 @@ may be empty, for a Pi-hole without one. It never reads the saved files.
 <!-- api: gravitywell.config.PiHoleConfigs -->
 
 ```py
-PiHoleConfigs(primary: PiHoleConfig, secondary: PiHoleConfig | None)
+PiHoleConfigs(piholes: tuple[PiHoleConfig, ...])
 ```
 
 The Pi-holes `load_config()` or `load_env()` loads.
 
-Iterating over it yields the primary, then the secondary if there is one.
+`configs["upstairs"]` is the one of that name, or raises `KeyError`.
+Iterating over it yields each Pi-hole, in the file's order, `len()` counts
+them, and `"upstairs" in configs` says whether there's one of that name.
 
 | Attribute | Description |
 |---|---|
-| `primary` | The primary Pi-hole. |
-| `secondary` | The secondary Pi-hole, or `None` if there is none. |
+| `piholes` | Each Pi-hole, at least one, in the file's order. |
 
 <!-- /api -->
 
 <!-- api: gravitywell.config.PiHoleConfig -->
 
 ```py
-PiHoleConfig(url: str, password: str, verify: ssl.SSLContext | bool)
+PiHoleConfig(name: str, url: str, password: str, verify: ssl.SSLContext | bool)
 ```
 
 A Pi-hole from the saved files or the environment, ready to connect to.
 
 | Attribute | Description |
 |---|---|
+| `name` | Its section's heading, such as `upstairs`, or from the environment, `primary` or `secondary`. Pass it as a client's `name=`. |
 | `url` | The Pi-hole's URL, such as `http://pi.hole`. |
 | `password` | Its application password, left out of the `repr`. |
 | `verify` | How to check its HTTPS certificate, for a client's `verify=`: `True`, `False`, or an `ssl.SSLContext` that trusts the key pin or the CA file given for it. |
 
 <!-- /api -->
-
-`PiHoleName` is `Literal["primary", "secondary"]`.
 
 ## HTTPS certificates
 
@@ -279,7 +281,7 @@ From `gravitywell.mcp`, with the `mcp` extra. See [Building your own server](mcp
 create_server(
     api: AsyncPiHole,
     *,
-    secondary: AsyncPiHole | None = None,
+    others: Sequence[AsyncPiHole] = (),
     areas: Collection[str] | None = None,
     access: Access = Access.READ,
 ) -> FastMCP
@@ -288,22 +290,22 @@ create_server(
 Build an MCP server with `api`'s AI tools.
 
 It registers the tools of the areas named, or of every area, that `access`
-allows. With a `secondary`, it also registers `insights_combined_stats`, in
-the `insights` area, which combines both Pi-holes' statistics, and with
-`Access.DESTRUCTIVE`, `dns_set_blocking_on_both`, in the `dns` area, which
-turns blocking on or off on both. The server closes the clients, logging
-out, when it stops.
+allows. With `others`, it also registers `insights_combined_stats`, in the
+`insights` area, which combines every Pi-hole's statistics, and with
+`Access.DESTRUCTIVE`, `dns_set_blocking_on_all`, in the `dns` area, which
+turns blocking on or off on every one. Those tools call each Pi-hole by its
+client's `name`. The server closes the clients, logging out, when it stops.
 
 | Argument | Description |
 |---|---|
-| `api` | The client the tools call the Pi-hole through: the primary, when there's a secondary. |
-| `secondary` | A client for a secondary Pi-hole, to combine statistics with, and change blocking on. |
+| `api` | The client the tools call the Pi-hole through. |
+| `others` | Clients for the network's other Pi-holes, to combine statistics with, and change blocking on. |
 | `areas` | API areas, such as `stats` and `queries`: the first part of a tool's name, and its tag. Every area by default. |
 | `access` | What the tools may do: the read-only tools by default. Its value, such as `"write"`, works too. |
 
 | Error | Raised |
 |---|---|
-| `ValueError` | If an area isn't one of gravitywell's, or `access` isn't an access level. |
+| `ValueError` | If an area isn't one of gravitywell's, `access` isn't an access level, or two Pi-holes have the same name. |
 
 <!-- /api -->
 
@@ -320,7 +322,7 @@ as `gravitywell mcp --access` takes it: `Access("write")` is `Access.WRITE`.
 |---|---|
 | `READ` | The read-only tools, which change nothing. |
 | `WRITE` | Also those that change something without deleting or overwriting anything, such as adding a domain rule. |
-| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with a secondary, `dns_set_blocking_on_both`. |
+| `DESTRUCTIVE` | Every tool, including those that delete, flush, overwrite or restart, and with other Pi-holes, `dns_set_blocking_on_all`. |
 
 <!-- /api -->
 
@@ -336,8 +338,8 @@ The options before the command choose the Pi-holes for every command: the saved 
 
 | Command | What it does |
 |---|---|
-| `setup [--pihole primary\|secondary]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates one. See [Saving your Pi-holes](connecting.md#saving-your-pi-holes). |
-| `trust [HOST] [--port PORT] [--save primary\|secondary]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](connecting.md#pinning-its-key). |
+| `setup [--pihole NAME]` | Asks for the Pi-holes, logs in to check them, and saves them. With Pi-holes saved, each question offers the saved answer. `--pihole` updates or adds one. See [Saving your Pi-holes](connecting.md#saving-your-pi-holes). |
+| `trust [HOST] [--port PORT] [--save NAME]` | Prints a Pi-hole's certificate and the pin of its key, sending nothing. `--save` pins a saved Pi-hole at its saved URL. See [Pinning its key](connecting.md#pinning-its-key). |
 | `mcp [--pihole …] [--access …] [--areas LIST] [--http [HOST][:PORT]]` | Serves the AI tools over MCP. See [MCP server](mcp.md). |
 
 ## Reading the method tables

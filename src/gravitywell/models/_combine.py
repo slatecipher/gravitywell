@@ -7,6 +7,7 @@ from gravitywell.models._history import ActivitySlot
 from gravitywell.models._insights import ComponentUpdate
 from gravitywell.models._stats import SummaryResponse
 
+_NAME = "What the Pi-hole is called, such as `upstairs`: by default, its host."
 _HOST = "Its host, from the client's URL, such as `192.168.1.2` or `pi.hole`."
 
 
@@ -27,6 +28,7 @@ class CombinedQueries(BaseModel):
 class PiHoleStats(BaseModel):
     """One Pi-hole's statistics, of those combined."""
 
+    name: str = Field(description=_NAME)
     host: str = Field(description=_HOST)
     summary: SummaryResponse
     blocking: BlockingResponse
@@ -41,6 +43,7 @@ class PiHoleStats(BaseModel):
 class PiHoleFailure(BaseModel):
     """A Pi-hole that didn't answer, and so isn't in the combined statistics."""
 
+    name: str = Field(description=_NAME)
     host: str = Field(description=_HOST)
     error: str = Field(
         description="What went wrong, such as `It answered with an error (401).` or `It couldn't be reached "
