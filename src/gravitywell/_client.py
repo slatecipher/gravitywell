@@ -21,6 +21,7 @@ from gravitywell._auth import PiHoleAuth
 from gravitywell._resources.action import Action, AsyncAction
 from gravitywell._resources.auth import AsyncSessions, Sessions
 from gravitywell._resources.clients import AsyncClients, Clients
+from gravitywell._resources.cluster import AsyncCluster, Cluster
 from gravitywell._resources.config import AsyncConfig, Config
 from gravitywell._resources.dhcp import AsyncDhcp, Dhcp
 from gravitywell._resources.dns import AsyncDns, Dns
@@ -105,6 +106,7 @@ class PiHole(_BasePiHole[BaseTransport], ClientX, user_agent=f"gravitywell/{__ve
     domains = Domains()
     action = Action()
     clients = Clients()
+    cluster = Cluster()
     config = Config()
     dhcp = Dhcp()
     dns = Dns()
@@ -152,6 +154,7 @@ class AsyncPiHole(
     domains = AsyncDomains()
     action = AsyncAction()
     clients = AsyncClients()
+    cluster = AsyncCluster()
     config = AsyncConfig()
     dhcp = AsyncDhcp()
     dns = AsyncDns()

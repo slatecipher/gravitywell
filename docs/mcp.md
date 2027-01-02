@@ -186,6 +186,7 @@ Keep `insights` in any set: the server's instructions point the model to it firs
 |---|---|
 | `action` | Gravity updates, restarting FTL, flushing the query log or the network table. |
 | `clients` | The clients the Pi-hole recognizes, and their groups. |
+| `cluster` | The state of the cluster the Pi-hole is in, and the clusters on its network. |
 | `config` | Local DNS and CNAME records, upstream servers, reverse servers, static leases, other settings. |
 | `dhcp` | The DHCP server's leases. |
 | `dns` | The blocking status, and switching it, and `dns_set_blocking_on_both` with a secondary. |

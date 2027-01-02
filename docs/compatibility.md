@@ -40,6 +40,7 @@ Each Pi-hole serves the API specification of its own release, at `http://pi.hole
 | `/api/auth` | `PiHoleAuth` logs in and out. `api.sessions` lists and deletes sessions. |
 | `/api/action` | `api.action` |
 | `/api/clients` | `api.clients` |
+| `/api/cluster` | `api.cluster` |
 | `/api/config` | `api.config`, for [the settings it covers](settings.md#changing-other-settings). |
 | `/api/dhcp` | `api.dhcp` |
 | `/api/dns` | `api.dns` |
@@ -65,6 +66,8 @@ Each Pi-hole serves the API specification of its own release, at `http://pi.hole
 | `GET /api/info/login` | `api.dns.blocking()` gives the DNS server's state already. |
 | `/api/auth/app`, `/api/auth/totp` | They create credentials, which belong in the web interface. |
 | `/api/config`, beyond the settings `api.config` covers | Settings such as the web server's and the passwords could lock you out. |
+| `/api/cluster/enroll` | It returns the cluster's secret. `api.cluster.join()` has the Pi-hole call it. |
+| `/api/cluster/lists`, `/api/cluster/leases` | The Pi-holes in a cluster copy data from each other with them. |
 | `/api/endpoints`, `/api/docs` | They describe the API itself. |
 | `POST /api/action/flush/arp` | An older name for `POST /api/action/flush/network`. |
 
