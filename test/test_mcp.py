@@ -99,7 +99,14 @@ def test_an_unknown_access_level_is_refused_with_the_known_ones() -> None:
 async def test_areas_keep_only_their_tools() -> None:
     tools = await served(create_server(pi_hole(), areas=["dns", "padd"], access=Access.DESTRUCTIVE))
 
-    assert set(tools) == {"dns_blocking", "dns_set_blocking", "padd_summary"}
+    assert set(tools) == {
+        "dns_allow_domain",
+        "dns_blocking",
+        "dns_cancel_allowed_domain",
+        "dns_reset_blocking",
+        "dns_set_blocking",
+        "padd_summary",
+    }
 
 
 def test_every_tool_is_tagged_with_its_area_alone() -> None:
@@ -118,7 +125,7 @@ def test_an_unknown_area_is_refused_with_the_known_ones() -> None:
 
 @pytest.mark.anyio
 async def test_a_tool_call_reaches_the_pi_hole_and_returns_its_model(serve: Serve, sent: list[httpx2.Request]) -> None:
-    body = {"blocking": "enabled", "timer": None, "took": 0.0001}
+    body = {"blocking": "enabled", "timer": None, "overrides": [], "allowances": [], "took": 0.0001}
     async with Client(create_server(pi_hole(transport=serve(body)))) as client:
         result = await client.call_tool("dns_blocking", {})
 
@@ -134,7 +141,9 @@ async def test_the_server_logs_out_of_each_pi_hole_when_it_stops() -> None:
         requests.append(f"{request.method} {request.url.host}{request.url.path}")
         if request.url.path == "/api/auth":
             return httpx2.Response(200, json={"session": {"sid": "session-id"}, "took": 0.0})
-        return httpx2.Response(200, json={"blocking": "enabled", "timer": None, "took": 0.0})
+        return httpx2.Response(
+            200, json={"blocking": "enabled", "timer": None, "overrides": [], "allowances": [], "took": 0.0}
+        )
 
     api = pi_hole(transport=httpx2.MockTransport(handler))
     secondary = pi_hole(SECONDARY_URL, httpx2.MockTransport(handler))
@@ -244,7 +253,7 @@ async def test_the_replicate_tool_says_what_went_wrong_without_a_url(
 
 
 BLOCKING_PATH = "/api/dns/blocking"
-PAUSED = {"blocking": "disabled", "timer": 300.0, "took": 0.0001}
+PAUSED = {"blocking": "disabled", "timer": 300.0, "overrides": [], "allowances": [], "took": 0.0001}
 
 
 def blocking_transport(answer: httpx2.Response | None, changes: list[tuple[str, bytes]]) -> httpx2.MockTransport:
@@ -308,8 +317,8 @@ async def test_the_blocking_tool_for_both_changes_each_pi_hole_the_same_way() ->
     ]
     assert result.structured_content == {
         "piholes": [
-            {"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
-            {"pihole": "secondary", "blocking": "disabled", "timer": 300.0, "took": 0.0001},
+            {"pihole": "primary", **PAUSED},
+            {"pihole": "secondary", **PAUSED},
         ],
         "failed": [],
     }
@@ -323,7 +332,7 @@ async def test_the_blocking_tool_for_both_still_changes_one_when_the_other_fails
 
     assert len(changes) == 2
     assert result.structured_content == {
-        "piholes": [{"pihole": "primary", "blocking": "disabled", "timer": 300.0, "took": 0.0001}],
+        "piholes": [{"pihole": "primary", **PAUSED}],
         "failed": [{"pihole": "secondary", "error": "It answered with an error (500)."}],
     }
 

@@ -423,7 +423,10 @@ Whether the Pi-hole is blocking, and switching it. See [Pausing blocking](blocki
 | Method | Pi-hole endpoint | AI tool |
 |---|---|---|
 | `api.dns.blocking()` → `BlockingResponse`<br>Fetch whether the Pi-hole is blocking ads and trackers right now. | `GET /api/dns/blocking` | read-only |
-| `api.dns.set_blocking(blocking, timer=None)` → `BlockingResponse`<br>Turn the Pi-hole's blocking of ads and trackers on or off. | `POST /api/dns/blocking` | destructive |
+| `api.dns.set_blocking(blocking, timer=None, client=None, group=None)` → `BlockingResponse`<br>Turn blocking of ads and trackers on or off, for all or for some. | `POST /api/dns/blocking` | destructive |
+| `api.dns.reset_blocking(client=None, group=None)` → `BlockingResponse`<br>Make a client or group follow the Pi-hole's own blocking again. | `POST /api/dns/blocking` | destructive |
+| `api.dns.allow_domain(domain, client, timer)` → `BlockingResponse`<br>Let one client reach one blocked domain for a while. | `POST /api/dns/blocking` | destructive |
+| `api.dns.cancel_allowed_domain(domain, client)` → `BlockingResponse`<br>Stop letting one client reach a domain, before its timer ends. | `POST /api/dns/blocking` | destructive |
 
 ## Domain rules: `api.domains`
 

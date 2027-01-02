@@ -201,7 +201,10 @@ def tls_files(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 # What `tls_server` answers a login, a logout and every other request with.
-TLS_BODIES = {"/api/auth": SESSION_BODY, "*": {"blocking": "enabled", "timer": None, "took": 0.0001}}
+TLS_BODIES = {
+    "/api/auth": SESSION_BODY,
+    "*": {"blocking": "enabled", "timer": None, "overrides": [], "allowances": [], "took": 0.0001},
+}
 _RESPONSE = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
 
 

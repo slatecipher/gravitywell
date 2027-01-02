@@ -15,7 +15,16 @@ def test_is_blocking() -> None:
         if request.url.path == "/api/auth":
             return httpx2.Response(200, json={"session": {"sid": "test-session"}, "took": 0.001})
         sent.append(request)
-        return httpx2.Response(200, json={"blocking": "enabled", "timer": None, "took": 0.001})
+        return httpx2.Response(
+            200,
+            json={
+                "blocking": "enabled",
+                "timer": None,
+                "overrides": [],
+                "allowances": [],
+                "took": 0.001,
+            },
+        )
 
     transport = httpx2.MockTransport(handler)
     with PiHole("http://pi.hole", auth=PiHoleAuth("test"), transport=transport) as api:

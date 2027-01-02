@@ -16,7 +16,7 @@ STEVENBLACK = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 
 
 def blocking(status: str = "enabled", timer: float | None = None) -> dict[str, object]:
-    return {"blocking": status, "timer": timer, "took": 0.0001}
+    return {"blocking": status, "timer": timer, "overrides": [], "allowances": [], "took": 0.0001}
 
 
 def group(group_id: int, name: str) -> dict[str, object]:

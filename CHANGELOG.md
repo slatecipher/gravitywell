@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `api.dns.set_blocking()` takes a `client` or a `group`, to turn blocking on or off for only that one. `api.dns.reset_blocking()` ends it.
+- `api.dns.allow_domain()` lets one client reach one blocked domain for a while, and `api.dns.cancel_allowed_domain()` ends it early.
+- `BlockingResponse` has `overrides` and `allowances`, which list what's in effect. Their models are `BlockingOverride` and `DomainAllowance`.
+
 ### Changed
 
 - `api.config.update()` refuses `dns.upstreamCA`, a setting Pi-hole v7 adds: the Pi-hole accepts a path that doesn't exist, and then refuses every lookup that needs an encrypted upstream server. `update_unchecked()` still changes it.

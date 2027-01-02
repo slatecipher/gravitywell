@@ -631,7 +631,7 @@ with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as
     api.dns.set_blocking(True)  # back on now, cancelling the timer
 ```
 
-The Pi-hole turns blocking back on by itself when the timer ends. Without `timer=`, the change lasts until you change it again. It applies to every device that uses the Pi-hole.
+The Pi-hole turns blocking back on by itself when the timer ends. Without `timer=`, the change lasts until you change it again. It applies to every device that uses the Pi-hole, unless you [name one](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#pausing-blocking-for-some-devices).
 
 `api.dns.blocking()` reads the status:
 
@@ -643,6 +643,59 @@ The Pi-hole turns blocking back on by itself when the timer ends. Without `timer
 
 > [!NOTE]
 > From FTL 6.9.1, a timed change lives in memory only, so restarting FTL ends it. While it runs, the `dns.blocking.active` setting keeps its stored value. `api.dns.blocking()` shows the status in effect.
+
+### Pausing blocking for some devices
+
+To pause blocking for one device or group while the rest stay protected, name it:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.dns.set_blocking(False, client="192.168.1.50", timer=1800)  # one device
+    api.dns.set_blocking(False, group="Kids", timer=1800)  # every client in a group
+
+    for override in api.dns.blocking().overrides:
+        print(override.client or override.group, override.blocking, override.timer)
+
+    api.dns.reset_blocking(client="192.168.1.50")  # follow the Pi-hole's own status again
+```
+
+Each call takes one client or one group. For several devices without a group, make a call for each:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    for client in ("192.168.1.50", "192.168.1.51"):
+        api.dns.set_blocking(False, client=client, timer=1800)
+```
+
+`client` is an IP address that the Pi-hole has seen, or a client set up with `api.clients.add()`, such as a subnet or a MAC address. The Pi-hole answers 404 for one it doesn't know.
+
+> [!NOTE]
+> Restarting FTL ends these changes, even those without a timer. And while blocking is off for everyone without a timer, turning it on for one client has no effect.
+
+### Allowing a domain for a while
+
+To let one device reach one blocked domain for a short time, allow it with a timer:
+
+```python
+import os
+
+from gravitywell import PiHole, PiHoleAuth
+
+with PiHole("http://pi.hole", auth=PiHoleAuth(os.environ["PIHOLE_PASSWORD"])) as api:
+    api.dns.allow_domain("example.com", client="192.168.1.50", timer=600)  # for ten minutes
+
+    api.dns.cancel_allowed_domain("example.com", client="192.168.1.50")  # blocked again now
+```
+
+It covers only that exact domain. The Pi-hole must have seen a query for it, so try the domain on the device first. For a lasting exception, add a [rule](https://github.com/slatecipher/gravitywell/blob/mainline/docs/blocking.md#blocking-or-allowing-a-domain).
 
 ### Pausing both Pi-holes
 
@@ -1549,7 +1602,16 @@ def test_is_blocking() -> None:
         if request.url.path == "/api/auth":
             return httpx2.Response(200, json={"session": {"sid": "test-session"}, "took": 0.001})
         sent.append(request)
-        return httpx2.Response(200, json={"blocking": "enabled", "timer": None, "took": 0.001})
+        return httpx2.Response(
+            200,
+            json={
+                "blocking": "enabled",
+                "timer": None,
+                "overrides": [],
+                "allowances": [],
+                "took": 0.001,
+            },
+        )
 
     transport = httpx2.MockTransport(handler)
     with PiHole("http://pi.hole", auth=PiHoleAuth("test"), transport=transport) as api:
@@ -2431,7 +2493,10 @@ Whether the Pi-hole is blocking, and switching it. See [Pausing blocking](https:
 | Method | Pi-hole endpoint | AI tool |
 |---|---|---|
 | `api.dns.blocking()` → `BlockingResponse`<br>Fetch whether the Pi-hole is blocking ads and trackers right now. | `GET /api/dns/blocking` | read-only |
-| `api.dns.set_blocking(blocking, timer=None)` → `BlockingResponse`<br>Turn the Pi-hole's blocking of ads and trackers on or off. | `POST /api/dns/blocking` | destructive |
+| `api.dns.set_blocking(blocking, timer=None, client=None, group=None)` → `BlockingResponse`<br>Turn blocking of ads and trackers on or off, for all or for some. | `POST /api/dns/blocking` | destructive |
+| `api.dns.reset_blocking(client=None, group=None)` → `BlockingResponse`<br>Make a client or group follow the Pi-hole's own blocking again. | `POST /api/dns/blocking` | destructive |
+| `api.dns.allow_domain(domain, client, timer)` → `BlockingResponse`<br>Let one client reach one blocked domain for a while. | `POST /api/dns/blocking` | destructive |
+| `api.dns.cancel_allowed_domain(domain, client)` → `BlockingResponse`<br>Stop letting one client reach a domain, before its timer ends. | `POST /api/dns/blocking` | destructive |
 
 ## Domain rules: `api.domains`
 
